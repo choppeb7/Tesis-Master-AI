@@ -447,7 +447,10 @@ def preparar_base_y_matriz_eda(
         columna_id=columna_id,
         incluir_columnas_venta_en_df_eda=incluir_columnas_venta_en_df_eda,
         ignorar_columnas_faltantes=ignorar_columnas_faltantes
-    )
+    ) 
+    if incluir_columnas_venta_en_df_eda:
+        ventas_alineadas = ventas_24m.reindex(df_eda[columna_id])
+        df_eda[columnas_venta_24m] = ventas_alineadas.to_numpy()
 
     return df_eda, ventas_24m, columnas_venta_24m
 
