@@ -36,18 +36,27 @@ def calcular_metricas(df_articulo_modelo_filtrado):
     df=df_articulo_modelo_filtrado.copy()
     df["y"] = pd.to_numeric(df["y"], errors="coerce").fillna(0)
     df["y_pred"] = pd.to_numeric(df["y_pred"], errors="coerce").fillna(0)
-    venta_real_total = int(df["y"].sum())
-    prediccion_total = int(df["y_pred"].sum())
+    # =====================================================
+    # MÉTRICAS DEL HORIZONTE DE APROVISIONAMIENTO
+    # =====================================================
+    
+    # 1. Calcular la demanda real acumulada.
+    venta_real_total = df["y"].sum()
+    
+    # 2. Calcular la demanda pronosticada acumulada.
+    prediccion_total = df["y_pred"].sum()
 
+    # 3. Calcular el sesgo acumulado.
+    # Positivo: subpronóstico.
+    # Negativo: sobrepronóstico.
+    bias_total_periodo_evaluacion = (
+        venta_real_total - prediccion_total
+    )
 
-    # Crear métricas de desempate
+    # 4. Calcular la magnitud del sesgo acumulado.
+    bias_absoluto = abs(bias_total_periodo_evaluacion)
 
-    bias_total_periodo_evaluacion=float(venta_real_total-prediccion_total)
-    # abs_bias_total_periodo_evaluacio=bias_total_periodo_evaluacion.abs()
-
-    # #df["bias_total"] = df["y"] - df["y_pred"]
-
-    # #df["abs_bias_total"] = df["bias_total"].abs()
+    # 5. Clasificar la dirección del sesgo.
     if bias_total_periodo_evaluacion < 0:
         sesgo = "Sobrepronóstico"
     elif bias_total_periodo_evaluacion > 0:
@@ -55,62 +64,112 @@ def calcular_metricas(df_articulo_modelo_filtrado):
     else:
         sesgo = "Exacto"
 
+    # 5. Calcular el error porcentual del horizonte.
+    if venta_real_total > 0:
+        error_horizonte_pct = (
+            100 * bias_absoluto / venta_real_total
+        )
+    else:
+        error_horizonte_pct = np.nan
 
-    # df["tipo_sesgo"] = np.where(
-    #     df["bias_total"] > 0,
-    #     "Subpronóstico",
-    #     np.where(
-    #         df["bias_total"] < 0,
-    #         "Sobrepronóstico",
-    #         "Exacto"
-    #     )
-    # )
+    # =====================================================
+    # MÉTRICAS DEL PRONÓSTICO MENSUAL
+    # =====================================================
 
-    # Calcular métricas
+    # 6. Calcular los errores de cada mes.
+    error = df["y"] - df["y_pred"]
+
+    # 7. Calcular errores absolutos.
+    error_absoluto = error.abs()
+    
+    # 8. Sumar todos los errores absolutos.
+    error_absoluto_total = error_absoluto.sum()
+
+    # 9. Calcular MAE.
+    mae = error_absoluto.mean()
+
+    # 10. Calcular MSE y RMSE.
     mse = mean_squared_error(df["y"], df["y_pred"])
     rmse = np.sqrt(mse)
-    mae = np.abs(df["y"] - df["y_pred"]).mean()
-    error_absoluto_total=mae * len(df)
 
-    r2 = r2_score(df["y"], df["y_pred"])
-    
-    mape = np.mean(np.abs((df["y"] - df["y_pred"]) / df["y"].replace(0, np.nan))) * 100
-
-     # WAPE estándar
-    if venta_real_total != 0:
-        wape = error_absoluto_total / venta_real_total * 100
+    # 11. Calcular WAPE mensual.
+    if venta_real_total > 0:
+        wape = 100 * error_absoluto_total / venta_real_total
     else:
         wape = np.nan
 
-    # WAPE para ranking operativo
-    # Si no hubo venta real y el modelo predijo 0, es perfecto.
-    # Si no hubo venta real y el modelo predijo más de 0, lo castigamos con infinito.
-    if venta_real_total == 0 and prediccion_total == 0:
-        wape_ranking = 0
-        caso_demanda_test = "Sin demanda real y predicción cero, Wappe perfecto "
-    elif venta_real_total == 0 and prediccion_total > 0:
-        wape_ranking = np.inf
-        caso_demanda_test = "Sin demanda real en test con sobrepronóstico Wape infinito"
+    # 12. Calcular MAPE solamente en meses con demanda.
+    meses_con_demanda = df["y"] > 0
+
+    if meses_con_demanda.any():
+        mape = (
+            100 * (
+                error_absoluto[meses_con_demanda]
+                / df.loc[meses_con_demanda, "y"]
+            ).mean()
+        )
     else:
+        mape = np.nan
+
+     # =====================================================
+    # WAPE PARA RANKING
+    # =====================================================
+
+    # 21. Definir el comportamiento cuando no hubo demanda.
+    if venta_real_total == 0 and np.isclose(prediccion_total, 0):
+
+        wape_ranking = 0
+        caso_demanda_test = "Sin demanda y predicción cero"
+
+    elif venta_real_total == 0 and prediccion_total > 0:
+
+        wape_ranking = np.inf
+        caso_demanda_test = "Sin demanda y con sobrepronóstico"
+
+    else:
+
         wape_ranking = wape
-        caso_demanda_test = "Con demanda real en test y pronóstico"
+        caso_demanda_test = "Con demanda real"
+
+
+    # =====================================================
+    # CONSOLIDACIÓN DE RESULTADOS
+    # =====================================================
+  
 
 
     Serie_filtrada_con_metricas = pd.Series({
+         # 1. Identificación
         "unique_id": df["unique_id"].iloc[0],
         "modelo": df["modelo"].iloc[0],
-        "y_real":venta_real_total,
-        "y_pred":prediccion_total,
-        "MSE": float(f"{mse:.2f}"),
-        "RMSE": float(f"{rmse:.2f}"),
-        "MAE": float(f"{mae:.2f}"),
-        "MAPE": float(f"{mape:.2f}"),
-        "error_absoluto_total": float(f"{error_absoluto_total:.2f}"),
+        
+        # Demanda acumulada del horizonte
+        "y_real": round(venta_real_total, 2),
+        "y_pred": round(prediccion_total, 2),
+
+        # 3. Métricas principales: aprovisionamiento
+        "error_horizonte_pct": round(error_horizonte_pct, 2),
+        "bias_total_abs_periodo_evaluacion":round(abs(bias_total_periodo_evaluacion), 2),
+        "sesgo": sesgo,
+
+         # 4. Precisión del pronóstico mensual
         "WAPE": float(f"{wape:.2f}"),
+        "error_absoluto_total": round(error_absoluto_total, 2),
+        "MAE": round(mae, 2),
+
+        # 5. Penalización de errores extremos
+        "RMSE": round(rmse, 2),
+        "MSE": round(mse, 2),
+
+
+        # 6. Métricas complementarias
+        "MAPE": round(mape, 2),
+
+        # 7. Selección especial con demanda cero
         "WAPE_ranking": float(f"{wape_ranking:.2f}"),
-        "caso_demanda_test": caso_demanda_test,
-        "bias_total_abs_periodo_evaluacion":float(f"{abs(bias_total_periodo_evaluacion):.2f}"),
-        "sesgo":sesgo
+        "caso_demanda_test": caso_demanda_test
+
+
     })
 
     df_metricas_articulo_modelo= Serie_filtrada_con_metricas.to_frame().T
