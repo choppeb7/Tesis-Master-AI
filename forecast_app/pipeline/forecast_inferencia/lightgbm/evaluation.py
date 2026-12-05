@@ -337,3 +337,57 @@ def resumir_ganadores_por_articulo(df_ganadores_articulo):
     )
 
     return df_resumen_ganadores
+
+
+
+
+def resumir_ganadores_por_cluster(
+    df_ganadores_articulo,
+    columna_segmento="segmento_cluster"
+):
+    """
+    Resume la distribución del modelo ganador dentro de cada cluster.
+
+    INPUT:
+        df_ganadores_articulo:
+            DataFrame con una fila por artículo ganador.
+
+            Formato esperado:
+            unique_id | best_model | segmento_cluster
+
+    OUTPUT:
+        df_resumen:
+            segmento_cluster | best_model | articulos | pct
+    """
+
+    columnas_requeridas = ["best_model", columna_segmento]
+
+    if not set(columnas_requeridas).issubset(df_ganadores_articulo.columns):
+        raise ValueError(
+            f"Faltan columnas requeridas: {columnas_requeridas}"
+        )
+
+    if df_ganadores_articulo.empty:
+        raise ValueError("df_ganadores_articulo está vacío.")
+
+    # 1. Contar cuántos artículos ganó cada modelo dentro de cada cluster.
+    df_resumen = (
+        df_ganadores_articulo
+        .groupby([columna_segmento, "best_model"], as_index=False)
+        .size()
+        .rename(columns={"size": "articulos"})
+    )
+
+    # 2. Calcular el total de artículos por cluster.
+    df_resumen["total_cluster"] = (
+        df_resumen
+        .groupby(columna_segmento)["articulos"]
+        .transform("sum")
+    )
+
+    # 3. Calcular el porcentaje dentro de cada cluster.
+    df_resumen["pct"] = (
+        100 * df_resumen["articulos"] / df_resumen["total_cluster"]
+    )
+
+    return df_resumen

@@ -49,6 +49,12 @@ def obtener_rutas_exportacion_lightgbm(nombre_archivo):
     # 4. Devolver ambas rutas.
     return ruta_tabla, ruta_figura
 
+NOMBRES = {
+    "A_global": "A - Global",
+    "B_global_cluster": "B - Global con cluster",
+    "C_por_cluster_hibrido": "C - Por cluster híbrido"
+}
+
 @dataclass
 class LightGBMConfig:
     """

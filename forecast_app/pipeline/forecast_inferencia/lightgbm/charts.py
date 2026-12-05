@@ -731,3 +731,124 @@ def guardar_radiografia_boxplots_lightgbm(
     print(f"Radiografía exportada: {ruta_salida}")
 
     return ruta_salida
+
+def guardar_barras_apiladas_ganadores_por_cluster(
+    df_resumen,
+    columna_segmento="segmento_cluster",
+    directorio_salida=FIGURAS_LIGHTGBM,
+    titulo="Distribución de modelos ganadores por cluster",
+    nombre_archivo="lightgbm_ganadores_por_cluster.png",
+    figsize=(11, 6),
+    dpi=300,
+    mostrar_etiquetas=True
+):
+    """
+    Genera una gráfica de barras horizontales apiladas al 100%,
+    mostrando la proporción de artículos ganados por cada metodología
+    dentro de cada cluster.
+
+    INPUT:
+        df_resumen:
+            segmento_cluster | best_model | articulos | pct
+
+    OUTPUT:
+        ruta_salida:
+            Path del archivo PNG exportado.
+    """
+
+    columnas_requeridas = [columna_segmento, "best_model", "pct"]
+
+    if not set(columnas_requeridas).issubset(df_resumen.columns):
+        raise ValueError(
+            f"Faltan columnas requeridas: {columnas_requeridas}"
+        )
+
+    if df_resumen.empty:
+        raise ValueError("df_resumen está vacío.")
+
+    datos = df_resumen.copy()
+
+    # 1. Pivotear para dejar:
+    #    filas = clusters
+    #    columnas = modelos
+    #    valores = porcentaje
+    matriz = datos.pivot(
+        index=columna_segmento,
+        columns="best_model",
+        values="pct"
+    ).fillna(0)
+
+    # 2. Orden sugerido de modelos.
+    orden_modelos = [
+        "A_global",
+        "B_global_cluster",
+        "C_por_cluster_hibrido"
+    ]
+
+    columnas_presentes = [
+        modelo for modelo in orden_modelos
+        if modelo in matriz.columns
+    ]
+
+    matriz = matriz[columnas_presentes]
+
+    # 3. Opcional: ordenar clusters alfabéticamente.
+    matriz = matriz.sort_index()
+
+    # 4. Crear figura.
+    directorio_salida = asegurar_directorio(directorio_salida)
+    ruta_salida = directorio_salida / nombre_archivo
+
+    fig, ax = plt.subplots(figsize=figsize)
+
+    base = np.zeros(len(matriz))
+
+    for modelo in matriz.columns:
+        valores = matriz[modelo].to_numpy()
+
+        barras = ax.barh(
+            y=np.arange(len(matriz)),
+            width=valores,
+            left=base,
+            label=modelo
+        )
+
+        if mostrar_etiquetas:
+            for barra, valor, izquierda in zip(barras, valores, base):
+                if valor >= 5:
+                    ax.text(
+                        izquierda + valor / 2,
+                        barra.get_y() + barra.get_height() / 2,
+                        f"{valor:.1f}%",
+                        ha="center",
+                        va="center",
+                        fontsize=9
+                    )
+
+        base = base + valores
+
+    # 5. Personalización.
+    ax.set_yticks(np.arange(len(matriz)))
+    ax.set_yticklabels(matriz.index)
+
+    ax.set_xlim(0, 100)
+    ax.set_xlabel("Porcentaje de artículos ganados")
+    ax.set_ylabel("Cluster")
+    ax.set_title(titulo)
+
+    ax.grid(axis="x", alpha=0.25)
+    ax.set_axisbelow(True)
+
+    ax.legend(
+        title="Metodología ganadora",
+        bbox_to_anchor=(1.02, 1),
+        loc="upper left"
+    )
+
+    fig.tight_layout()
+    fig.savefig(ruta_salida, dpi=dpi, bbox_inches="tight")
+    plt.close(fig)
+
+    print(f"Gráfico exportado: {ruta_salida}")
+
+    return ruta_salida
