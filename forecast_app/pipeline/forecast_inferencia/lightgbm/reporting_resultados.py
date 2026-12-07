@@ -131,7 +131,7 @@ def generar_reportes_lightgbm(
     # =================================================
     # 5. GANADORES POR CLUSTER
     # =================================================
-
+    print(f"{df_ganadores_articulo.columns=}", flush=True)
     df_resumen_cluster = resumir_ganadores_por_cluster(
         df_ganadores_articulo=df_ganadores_articulo,
         columna_segmento=config.columna_segmento

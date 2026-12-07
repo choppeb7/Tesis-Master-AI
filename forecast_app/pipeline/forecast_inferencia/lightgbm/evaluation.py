@@ -87,7 +87,7 @@ def calcular_resumen_global(df_eval):
             columns=["unique_id", "caso_demanda_test", "WAPE_ranking"],
             errors="ignore",
         )
-        metricas = metricas[["WAPE", "RMSE", "error_absoluto_total"]].copy()
+        metricas = metricas[["WAPE", "RMSE", "MAE", "error_absoluto_total"]].copy()
 
         # 3. Calcular demanda acumulada de CADA ARTÍCULO, por separado.
         #    Con varias ventanas, se evalúa cada horizonte de forma independiente.
@@ -273,6 +273,8 @@ def seleccionar_mejor_modelo_por_articulo_lightgbm(df_articulos):
     """
 
     columnas_agrupacion = ["unique_id", "modelo"]
+    if "segmento_cluster" in df_articulos.columns:
+        columnas_agrupacion.append("segmento_cluster")
 
     if "ventana" in df_articulos.columns:
         df_base = (

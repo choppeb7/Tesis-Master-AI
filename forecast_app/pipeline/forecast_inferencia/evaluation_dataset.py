@@ -4,7 +4,6 @@
 
 import pandas as pd
 import numpy as np
-
 from statsforecast import StatsForecast
 from statsforecast.models import (
     CrostonClassic,
@@ -215,12 +214,24 @@ def generar_df_eval_long(
     # ------------------------------------------------------------
 
     for col in columnas_modelos_evaluar:
-        df_eval_wide[col] = pd.to_numeric(
-            df_eval_wide[col],
-            errors="coerce"
-        ).fillna(0)
+        predicciones = pd.to_numeric(df_eval_wide[col], errors="coerce")
+        faltantes = predicciones.isna()
 
-        df_eval_wide[col] = df_eval_wide[col].clip(lower=0)
+        print(
+            f"[Evaluación] {col}: {faltantes.sum()} predicciones faltantes "
+            f"de {len(predicciones)}",
+            flush=True,
+        )
+
+        if faltantes.any():
+            print(
+                df_eval_wide.loc[faltantes, ["unique_id", "ds"]]
+                .head(10)
+                .to_string(index=False),
+                flush=True,
+            )
+
+        df_eval_wide[col] = predicciones.fillna(0).clip(lower=0)
 
     # ------------------------------------------------------------
     # Redondeo opcional

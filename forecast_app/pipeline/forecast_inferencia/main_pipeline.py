@@ -107,12 +107,12 @@ def incorporar_forecast_lightgbm(
     if not seleccion["modelo"].eq(mejor_enfoque_lightgbm_test).all():
         raise ValueError("Los artículos LightGBM no comparten el ganador global de test.")
 
-    # Reentrenar solo el ganador global con el histórico completo (incluye test).
+    # Reentrenar los tres modelos y posteriormente conservar solo el ganador.
     pred, modelos, resumen = entrenar_predecir_tres_enfoques(
         df_historico_cluster,
         meses_forecast_futuro,
         config_lightgbm,
-        modelos_a_entrenar=[mejor_enfoque_lightgbm_test],
+        
     )
     pred = pred.merge(seleccion, on=["unique_id", "modelo"], how="inner")
 
@@ -319,26 +319,26 @@ def ejecutar_pipeline_forecast(
         # PROCESO: clasifica WAPE en intervalos y añade la selección a la metadata.
         # OUTPUT: df_best_model += WAPE_categoria; df_metadata_articulos += ganador/métricas
         #         metadata_por_articulo -> dict {unique_id: {atributos + selección}}.
-        wape = pd.to_numeric(df_best_model["WAPE_ranking"], errors="coerce")
-        categorias = pd.cut(
-            wape.where(np.isfinite(wape)),
-            bins=[0, 25, 50, 100, 150, np.inf],
-            labels=["0-25% | muy bueno", "25-50% | bueno", "50-100% | regular",
-                    "100-150% | malo", "150%+ | muy malo"],
-            include_lowest=True,
-        ).astype("string")
-        df_best_model["WAPE_categoria"] = categorias.mask(
-            np.isinf(wape), "Infinito"
-        ).fillna("Sin dato")
+        # wape = pd.to_numeric(df_best_model["WAPE_ranking"], errors="coerce")
+        # categorias = pd.cut(
+        #     wape.where(np.isfinite(wape)),
+        #     bins=[0, 25, 50, 100, 150, np.inf],
+        #     labels=["0-25% | muy bueno", "25-50% | bueno", "50-100% | regular",
+        #             "100-150% | malo", "150%+ | muy malo"],
+        #     include_lowest=True,
+        # ).astype("string")
+        # df_best_model["WAPE_categoria"] = categorias.mask(
+        #     np.isinf(wape), "Infinito"
+        # ).fillna("Sin dato")
 
-        columnas_meta = ["unique_id", "familia", "best_model", "WAPE_ranking",
-                        "bias_total_abs_periodo_evaluacion"]
-        if "sesgo" in df_best_model.columns:
-            columnas_meta.append("sesgo")
-        df_metadata_articulos = df_metadata_articulos.merge(
-            df_best_model[columnas_meta], on="unique_id", how="left", validate="one_to_one"
-        )
-        metadata_por_articulo = df_metadata_articulos.set_index("unique_id").to_dict("index")
+        # columnas_meta = ["unique_id", "familia", "best_model", "WAPE_ranking",
+        #                 "bias_total_abs_periodo_evaluacion"]
+        # if "sesgo" in df_best_model.columns:
+        #     columnas_meta.append("sesgo")
+        # df_metadata_articulos = df_metadata_articulos.merge(
+        #     df_best_model[columnas_meta], on="unique_id", how="left", validate="one_to_one"
+        # )
+        # metadata_por_articulo = df_metadata_articulos.set_index("unique_id").to_dict("index")
 
         # =================================================
         # 7. GENERAR FORECAST FUTURO POR FAMILIA
@@ -385,8 +385,7 @@ def ejecutar_pipeline_forecast(
         #         df_forecast_wide -> forecast por artículo en formato ancho;
         #         columnas_forecast -> list[str] con nombres de columnas futuras.
         df_base_resultado = df.merge(
-            df_best_model[["unique_id", "familia", "best_model", "WAPE_ranking",
-                        "WAPE_categoria"]].rename(columns={"unique_id": "codigo_articulo"}),
+            df_best_model[["unique_id", "familia", "best_model"]].rename(columns={"unique_id": "codigo_articulo"}),
             on="codigo_articulo", how="left", validate="one_to_one",
         )
         df_resultado_final, df_forecast_wide, columnas_forecast = agregar_forecast_todos_los_articulos(
@@ -447,7 +446,7 @@ def ejecutar_pipeline_forecast(
             "info_split": info_split,
             "info_visual": info_visual,
             "ruta_archivo_exportado": ruta_archivo_exportado,
-            "df_dummy_por_categoria_wape": resumir_dummy_por_categoria_wape(df_best_model),
+            #"df_dummy_por_categoria_wape": resumir_dummy_por_categoria_wape(df_best_model),
         }
         if generar_reportes:
             exportar_tablas_forecast(resultados)

@@ -1,12 +1,14 @@
 import pandas as pd
 
+from pipeline.forecast_inferencia.forecast_config import MESES_EVALUACION as me
+
 # ============================================================
 # Separar train/test temporal desde df_inferencia
 # ============================================================
 
 def separar_train_test_df_inferencia(
     df_inferencia,
-    meses_evaluacion=6,
+    meses_evaluacion=me,
     meses_entrenamiento=None
 ):
     """

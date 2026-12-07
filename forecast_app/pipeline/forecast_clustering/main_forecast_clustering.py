@@ -230,10 +230,10 @@ def ejecutar_clustering_grupo(nombre_grupo, df_input, df_eda, X, variables):
     # Experimento de sensibilidad
     variables_excluir = [
     "pendiente_tendencia_24m",
-    "total_unidades_vendidas_24m",
+    "total_unidades_vendidas_train",
     ]
 
-    X_experimento = X.drop(columns=variables_excluir)
+    X_experimento = X.drop(columns=variables_excluir, errors="ignore")
     # Actualizar lista de variables del experimento
     variables_experimento = X_experimento.columns.tolist()
     preprocesador = PreprocesadorDemanda()

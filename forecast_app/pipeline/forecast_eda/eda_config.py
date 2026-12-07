@@ -70,6 +70,7 @@ VALOR_FILTRO_SEGMENTO_FORECAST = True
 
 MESES_HISTORICO_EDA = 24
 MESES_RECIENTES_EDA = 6
+MESES_EVALUACION = 6
 
 PATRONES_COLUMNAS_VENTA_MENSUAL = [
     r"^venta_\d{4}_\d{2}$",
@@ -210,12 +211,19 @@ PARES_DISPERSION_EXPLORATORIO_EDA = [
 
 VARIABLES_CLUSTER_CANDIDATAS = [
     # Variables base
-    "total_unidades_vendidas_24m",
-    "venta_promedio_mensual_24m",
-    "conteo_facturas_24m",
-    "cantidad_clientes_24m",
-    "meses_con_venta_24m",
-    "frecuencia_venta_24m_pct",
+    #"total_unidades_vendidas_24m",
+    #"venta_promedio_mensual_24m",
+    #"conteo_facturas_24m",
+    #"cantidad_clientes_24m",
+    #"meses_con_venta_24m",
+    #"frecuencia_venta_24m_pct",
+
+    # Calculadas con meses de entrenamiento
+
+    "total_unidades_vendidas_train",
+    "venta_promedio_mensual_train",
+    "meses_con_venta_train",
+    "frecuencia_venta_train_pct",
 
     # Variables calculadas
     "desviacion_std_venta_24m",

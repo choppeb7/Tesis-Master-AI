@@ -229,7 +229,7 @@ def exportar_tablas_forecast(resultados):
     "df_eval_long": "02_evaluacion_mensual_formato_largo.xlsx",
     "df_metricas": "03_metricas_por_articulo_y_modelo.xlsx",
     "df_best_model": "04_modelo_ganador_por_articulo.xlsx",
-    "df_dummy_por_categoria_wape": "05_resumen_dummy_por_categoria_wape.xlsx",
+    #"df_dummy_por_categoria_wape": "05_resumen_dummy_por_categoria_wape.xlsx",
     "df_forecast_wide": "06_forecast_futuro_por_articulo.xlsx",
     "df_resultado_final": "07_resultado_final_y_compra_sugerida.xlsx"
     }

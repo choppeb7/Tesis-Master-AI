@@ -171,6 +171,8 @@ def calcular_metricas(df_articulo_modelo_filtrado):
 
 
     })
+    if "segmento_cluster" in df.columns:
+        Serie_filtrada_con_metricas["segmento_cluster"] = df["segmento_cluster"].iloc[0]
 
     df_metricas_articulo_modelo= Serie_filtrada_con_metricas.to_frame().T
     return df_metricas_articulo_modelo

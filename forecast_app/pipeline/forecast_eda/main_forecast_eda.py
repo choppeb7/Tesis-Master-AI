@@ -34,6 +34,7 @@ from pipeline.forecast_eda.eda_config import (
     VARIABLES_CLUSTER_CANDIDATAS,
     UMBRAL_CORRELACION_INICIAL,
     METODO_CORRELACION,
+    MESES_EVALUACION,
 )
 
 from pipeline.forecast_eda.eda_matrix_preparation import (
@@ -115,6 +116,7 @@ def ejecutar_eda(
     columna_id="codigo_articulo",
     exportar_excel=True,
     exportar_validacion=True,
+    meses_evaluacion=MESES_EVALUACION
 ):
     """
     Ejecuta una validación inicial del pipeline 03.
@@ -263,9 +265,28 @@ def ejecutar_eda(
 
     print("\n[2/2] Calculando variables matemáticas EDA...")
 
+    if not 0 < meses_evaluacion < len(columnas_venta_24m):
+        raise ValueError(
+            f"meses_evaluacion debe estar entre 1 y {len(columnas_venta_24m)-1}."
+        )
+    
+    columnas_venta_train = columnas_venta_24m[:-meses_evaluacion]
+    ventas_train = ventas_24m.loc[:, columnas_venta_train]
+
+    meses_con_venta = ventas_train.gt(0).sum(axis=1)
+    codigos = df_eda_base[columna_id]
+
+    df_eda_base["total_unidades_vendidas_train"] = codigos.map(ventas_train.sum(axis=1))
+    df_eda_base["venta_promedio_mensual_train"] = codigos.map(ventas_train.mean(axis=1))
+    df_eda_base["meses_con_venta_train"] = codigos.map(meses_con_venta)
+    df_eda_base["frecuencia_venta_train_pct"] = (
+    100 * df_eda_base["meses_con_venta_train"] / ventas_train.shape[1]
+    )
+
+
     df_eda_features = agregar_feature_engineering_a_dataframe(
         df_eda=df_eda_base,
-        ventas_24m=ventas_24m,
+        ventas_24m=ventas_train,
         columna_id=columna_id
     )
 
@@ -445,7 +466,8 @@ def main():
         exportar_muestra=True,
         columna_id="codigo_articulo",
         exportar_excel=True,
-        exportar_validacion=True
+        exportar_validacion=True,
+        meses_evaluacion=MESES_EVALUACION
     )
 
 

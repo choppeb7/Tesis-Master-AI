@@ -69,7 +69,7 @@ class LightGBMConfig:
     horizonte_test: int = cfg.MESES_EVALUACION
     horizonte_futuro: int = cfg.MESES_FORECAST_FUTURO
 
-    # Configuración de validación interna
+    # Configuración de validación interna dentro del training de LightGBM
     horizonte_validacion: int = 6
     ventanas_validacion: int = 1
 
