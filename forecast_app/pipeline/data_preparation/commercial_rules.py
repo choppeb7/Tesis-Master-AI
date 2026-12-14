@@ -277,7 +277,7 @@ def clasificar_tipo_abastecimiento(row):
         entre 3 y 5 meses con venta.
 
     - articulo_proyecto:
-        2 meses o menos con venta, pero venta estimada >= 1000.
+        2 meses o menos con venta
 
     - bajo_pedido_especial:
         venta muy esporádica o bajo impacto económico.

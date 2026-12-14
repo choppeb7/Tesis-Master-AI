@@ -40,7 +40,8 @@ def main():
         incluir_solo_stock_positivo=True,
         factor_seguridad_meses=0.5,
         umbral_revision_compra_meses=2,
-        exportar_excel=True
+        exportar_excel=True,
+        usar_lead_time_excel=True,
     )
 
     print("\nPipeline 01 finalizado correctamente ✅")

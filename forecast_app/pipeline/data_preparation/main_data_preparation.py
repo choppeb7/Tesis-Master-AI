@@ -105,7 +105,8 @@ def ejecutar_preparacion_datos(
     #margen_bruto_objetivo=0.30,
     factor_seguridad_meses=0.5,
     umbral_revision_compra_meses=2,
-    exportar_excel=True
+    exportar_excel=True,
+    usar_lead_time_excel=False,
 ):
     """
     Ejecuta el pipeline completo de preparación de datos.
@@ -264,6 +265,8 @@ def ejecutar_preparacion_datos(
     # 9. Reglas de inventario
     # ============================================================
 
+    df_lead_time_fabricantes = df_fabricantes if usar_lead_time_excel else None
+
     print("\nAplicando reglas de inventario...")
 
     df_final = aplicar_reglas_inventario(
@@ -273,7 +276,8 @@ def ejecutar_preparacion_datos(
         fecha_fin=config_fechas.fecha_fin,
         meses_historico=meses_historico,
         factor_seguridad_meses=factor_seguridad_meses,
-        umbral_revision_compra_meses=umbral_revision_compra_meses
+        umbral_revision_compra_meses=umbral_revision_compra_meses,
+        df_lead_time_fabricantes=df_lead_time_fabricantes
     )
 
     mostrar_resumen_reglas_inventario(df_final)

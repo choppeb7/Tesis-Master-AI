@@ -10,6 +10,7 @@ OUTPUT:
 
 from pathlib import Path
 import re
+import numpy as np
 import pandas as pd
 
 from datetime import datetime, date
@@ -72,11 +73,14 @@ COLUMNAS_VISIBLES.extend([
     ("factor_seguridad_meses", "factor de seguridad en meses", "VENTAS"),
     ("punto_stock_reorden", "punto stock mínimo", "VENTAS"),
     ("stock_disponible_proyectado", "Stock disponible proyectado", "INVENTARIO"),
+    ("stock_maximo", "Stock máximo", "INVENTARIO"),
     ("stock_en_mano", "Stock", "INVENTARIO"),
     ("stock_comprometido", "Stock comprometido", "INVENTARIO"),
     ("stock_en_pedido_transito", "Stock solicitado", "INVENTARIO"),
 
     ("alcance_inventario_24m", "alcance de inventario en meses", "INVENTARIO"),
+    ("meses_hasta_reorden", "Meses hasta reorden", "INVENTARIO"),
+    ("clasificacion_meses_hasta_reorden", "Clasificación de reorden", "CLASIFICACIÓN"),
     ("clasificacion_alcance_inventario_24m", "clasificación alcance inventario 24m", "VENTAS"),
     ("tipo_abastecimiento", "perfil de demanda", "CLASIFICACIÓN"),
     ("segmento_forecast", "metodología de reabastecimiento", "CLASIFICACIÓN"),
@@ -119,7 +123,7 @@ COLOR_ALMACEN_15 = "#FF4B36"         # Almacén 15 en rojo
 COLOR_COMPRA_RECIENTE = "#53EB49"    # Última compra hace menos de 2 años: verde
 COLOR_COMPRA_2_ANIOS = "#FFE85B"     # Última compra > 2 años: amarillo
 COLOR_COMPRA_3_ANIOS = "#FF4B36"     # Última compra > 3 años: rojo
-COLOR_STOCK_POSITIVO = "#53EB49"     # Stock > 0 en verde
+COLOR_STOCK_POSITIVO = "#FFADD8E6"     # Stock > 0 en verde
 COLOR_PEDIDO_SUGERIDO = "#F9BD90"    # Toda la columna de compra sugerida
 COLOR_BORDES = "#B6B6B6"    
 COLOR_FORECAST_AUTOMATICO = "#B263FC"  # Líneas finas en todas las celdas
@@ -152,6 +156,9 @@ ANCHOS_PX = {
     "Total_General": 120,
     "Consumo_promedio": 93,
     "Stock": 80,
+    "Stock máximo": 90,
+    "Meses hasta reorden": 110,
+    "Clasificación de reorden": 110,
     "Stock comprometido": 72,
     "Stock solicitado": 72,
     "demanda_proyectada": 115,
@@ -255,6 +262,40 @@ def consolidar_datos_compras(df_segmentado, resultados_05):
     tabla["cantidad_sugerida_pedir"] = tabla["pedido_p05"].fillna(0)
     tabla.loc[~elegible, "cantidad_sugerida_pedir"] = 0
     tabla = tabla.drop(columns=["pedido_p05", "_merge"])
+
+    alcance = tabla["clasificacion_alcance_inventario_24m"]
+    tipo = tabla["tipo_abastecimiento"]
+    disponible = tabla["stock_disponible_proyectado"]
+    punto_reorden = tabla["punto_stock_reorden"]
+    meses_hasta_reorden = tabla["meses_hasta_reorden"]
+    stock_regular = tipo.eq("stock_regular")
+    articulo_proyecto = tipo.eq("articulo_proyecto")
+
+    tabla["decision_compra"] = np.select(
+        [
+            alcance.eq("Infinito nuevo"),#1
+            alcance.eq("Infinito"),#2
+            tabla["venta_promedio_mensual_24m"].eq(0),#3
+            stock_regular & disponible.le(0),#4
+            stock_regular & disponible.le(punto_reorden),#5
+            stock_regular & disponible.gt(punto_reorden) & meses_hasta_reorden.gt(0) & meses_hasta_reorden.le(tabla["meses_objetivo_cobertura"]),# Por encima del stock mínimo pero aún no llega al stock objetivo de cobertura. Se deja para revisión manual.
+            stock_regular & disponible.gt(tabla["stock_maximo"]),#7
+            tipo.eq("stock_puntual"),
+            tipo.eq("articulo_proyecto"),
+        ],
+        [
+            "No comprar - infinito nuevo",#1
+            "No comprar - infinito",#2
+            "No comprar - sin venta 24M",#3
+            "Comprar urgentemente - Revisar compra_sugerida (Forecast) - articulo_stock_regular - SIN INVENTARIO",#4
+            "Comprar urgentemente - Revisar compra_sugerida (Forecast) - articulo_stock_regular - Stock mínimo alcanzado",#5
+            "Revisar compra sugerida (Forecast) - articulo_stock_regular - Por encima del stock mínimo pero menor al stock objetivo de cobertura",#6
+            "No comprar - articulo_stock_regular - stock disp. proyectado superior al stock máximo",#7
+            "Evaluar compra por revisión manual - articulo_stock_puntual",#8
+            "Solo por pedido especial - articulo_proyecto",#9
+        ],
+        default="No comprar todavía",
+    )
 
     
     #5. CALCULAR TOTAL GENERAL DE VENTAS HISTÓRICAS
@@ -469,8 +510,8 @@ def exportar_excel_compras(df_compras, grupos, ruta_salida):
                     celda.fill = PatternFill("solid", fgColor=COLOR_COMPRA_RECIENTE.lstrip("#"))
 
             
-            if nombre == "segmento_forecast":
-                if str(celda.value).strip().lower() == "forecast_automatico":
+            if nombre == "metodología de reabastecimiento":
+                if str(celda.value).strip().lower() == "por_forecast_automatico":
                     celda.fill = PatternFill("solid", 
                                          fgColor=COLOR_FORECAST_AUTOMATICO.lstrip("#"))
 
@@ -502,13 +543,39 @@ def exportar_excel_compras(df_compras, grupos, ruta_salida):
             elif nombre == "Almacén predeterminado":
                 agregar_regla(f'OR({letra}2=15,{letra}2="15")', COLOR_ALMACEN_15)
 
+            elif (
+                nombre in ("Stock disponible proyectado", "Clasificación de reorden")
+                and "Clasificación de reorden" in nombres
+            ):
+                letra_clasificacion = get_column_letter(nombres.index("Clasificación de reorden") + 1)
+                clasificacion = f"${letra_clasificacion}2"
+                reglas_reorden = (
+                    (f'{clasificacion}="Urgente - por debajo del punto de reorden"', "FFFF4B36"),
+                    (f'{clasificacion}="En punto de reorden"', "FFFFA94D"),
+                    (f'{clasificacion}="Próximo a reorden en hasta 1 mes"', "FFFFE85B"),
+                    (f'{clasificacion}="Próximo a reorden en más de 1 y hasta 2 meses"', "FFC6EFCE"),
+                    (
+                        f'OR({clasificacion}="Próximo a reorden en más de 2 y hasta 3 meses",'
+                        f'{clasificacion}="Reorden en más de 3 meses")',
+                        "FF63BE7B",
+                    ),
+                )
+                for formula, color in reglas_reorden:
+                    hoja.conditional_formatting.add(
+                        rango,
+                        FormulaRule(
+                            formula=[formula],
+                            fill=PatternFill(fill_type="solid", fgColor=color, bgColor=color),
+                        ),
+                    )
+
             # FORMATO CONDICIONAL: FORECAST AUTOMÁTICO
-            elif nombre == "segmento_forecast":
+            elif nombre == "metodología de reabastecimiento":
 
                 hoja.conditional_formatting.add(
                     rango,
                     FormulaRule(
-                        formula=[f'{letra}2="forecast_automatico"'],
+                        formula=[f'{letra}2="por_forecast_automatico"'],
                         fill=PatternFill(
                             fill_type="solid",
                             fgColor=COLOR_FORECAST_AUTOMATICO.lstrip("#"))

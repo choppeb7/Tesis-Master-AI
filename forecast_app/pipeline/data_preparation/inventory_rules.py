@@ -437,7 +437,8 @@ def agregar_meses_objetivo_cobertura(
 def calcular_politica_stock(
     df,
     factor_seguridad_meses=0.5,
-    dias_por_mes=30
+    dias_por_mes=30,
+    df_lead_time_fabricantes=None
 ):
     """
     Calcula:
@@ -450,9 +451,45 @@ def calcular_politica_stock(
 
     df = df.copy()
 
-    df["lead_time_meses"] = (
-        df["lead_time_promedio_dias"] / dias_por_mes
-    )
+    if df_lead_time_fabricantes is None:
+        df["lead_time_meses"] = df["lead_time_promedio_dias"] / dias_por_mes
+        df["fuente_lead_time"] = "SAP"
+    else:
+        columna_plazo = "lead_time_promedio_fabricante [dias]"
+        requeridas = {"marca_fabricante", columna_plazo}
+        faltantes = requeridas - set(df_lead_time_fabricantes.columns)
+        if faltantes:
+            raise ValueError(f"Faltan columnas en el Excel: {sorted(faltantes)}")
+
+        marcas = df["marca_fabricante"].astype("string").str.strip().str.casefold()
+        fabricantes = (
+            df_lead_time_fabricantes["marca_fabricante"]
+            .astype("string").str.strip().str.casefold()
+        )
+
+        en_uso = fabricantes.isin(marcas.dropna()) & fabricantes.ne("").fillna(False)
+        fabricantes_en_uso = fabricantes.loc[en_uso]
+
+        if fabricantes_en_uso.duplicated().any():
+            raise ValueError("Hay fabricantes duplicados en el Excel de configuración.")
+
+        dias = pd.to_numeric(
+            df_lead_time_fabricantes.loc[en_uso, columna_plazo],
+            errors="coerce",
+        )
+        plazos_dias = marcas.map(dict(zip(fabricantes_en_uso, dias)))
+
+        invalidos = (
+            plazos_dias.isna()
+            | ~np.isfinite(plazos_dias)
+            | plazos_dias.lt(0)
+        )
+        if invalidos.any():
+            sin_plazo = df.loc[invalidos, "marca_fabricante"].drop_duplicates()
+            raise ValueError(f"Fabricantes sin lead time válido: {sin_plazo.tolist()}")
+
+        df["lead_time_meses"] = plazos_dias / dias_por_mes
+        df["fuente_lead_time"] = "Excel fabricante"
 
     df["factor_seguridad_meses"] = factor_seguridad_meses
 
@@ -480,6 +517,7 @@ def calcular_stock_maximo_y_sugerido(df):
     - stock_maximo
     - cantidad_sugerida_pedir
     - meses_hasta_reorden
+    - clasificacion_meses_hasta_reorden
     """
 
     df = df.copy()
@@ -509,13 +547,34 @@ def calcular_stock_maximo_y_sugerido(df):
         .clip(lower=0)
     )
 
-    df["meses_hasta_reorden"] = np.where(
-        df["venta_promedio_mensual_24m"] > 0,
-        (
-            df["stock_disponible_proyectado"]
-            - df["punto_stock_reorden"]
-        ) / df["venta_promedio_mensual_24m"],
-        np.inf
+    venta_mensual = df["venta_promedio_mensual_24m"]
+    aplica_reorden = (
+        df["tipo_abastecimiento"].isin(["stock_regular", "stock_puntual"])
+        & venta_mensual.gt(0)
+    )
+    df["meses_hasta_reorden"] = (
+        df["stock_disponible_proyectado"] - df["punto_stock_reorden"]
+    ) / venta_mensual.where(aplica_reorden)
+
+    meses = df["meses_hasta_reorden"].astype(float)
+    df["clasificacion_meses_hasta_reorden"] = np.select(
+        [
+            meses.lt(0),
+            meses.eq(0),
+            meses.le(1),
+            meses.le(2),
+            meses.le(3),
+            meses.gt(3),
+        ],
+        [
+            "Urgente - por debajo del punto de reorden",
+            "En punto de reorden",
+            "Próximo a reorden en hasta 1 mes",
+            "Próximo a reorden en más de 1 y hasta 2 meses",
+            "Próximo a reorden en más de 2 y hasta 3 meses",
+            "Reorden en más de 3 meses",
+        ],
+        default="No aplica",
     )
 
     return df
@@ -631,7 +690,8 @@ def aplicar_reglas_inventario(
     fecha_fin=None,
     meses_historico=24,
     factor_seguridad_meses=0.5,
-    umbral_revision_compra_meses=2
+    umbral_revision_compra_meses=2,
+    df_lead_time_fabricantes=None
 ):
     """
     Aplica todas las reglas de inventario y reabastecimiento.
@@ -663,7 +723,8 @@ def aplicar_reglas_inventario(
 
     df = calcular_politica_stock(
         df=df,
-        factor_seguridad_meses=factor_seguridad_meses
+        factor_seguridad_meses=factor_seguridad_meses,
+        df_lead_time_fabricantes=df_lead_time_fabricantes
     )
 
     df = calcular_stock_maximo_y_sugerido(df)

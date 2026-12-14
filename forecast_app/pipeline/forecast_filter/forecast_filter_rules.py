@@ -7,7 +7,7 @@ def clasificar_segmento_forecast(
     umbral_auto_meses_con_venta=6,
     umbral_auto_frecuencia_pct=25,
     #umbral_auto_facturas=6,
-    umbral_manual_meses_min=2,
+    umbral_manual_meses_min=3,
     umbral_manual_meses_max=5,
     #umbral_manual_facturas_min=2,
     #umbral_manual_facturas_max=5
@@ -135,9 +135,9 @@ def clasificar_segmento_forecast(
             condicion_sin_venta
         ],
         [
-            "forecast_automatico",
-            "forecast_revision_manual",
-            "pedido_especial",
+            "por_forecast_automatico",
+            "sin_forecast_por_revision_manual",
+            "sin_forecast_por_pedido_especial",
             "sin_forecast_infinito_nuevo",
             "sin_forecast_infinito",
             "sin_forecast_sin_demanda"
@@ -150,11 +150,11 @@ def clasificar_segmento_forecast(
     # ============================================================
 
     df["aplica_forecast_automatico"] = (
-        df["segmento_forecast"] == "forecast_automatico"
+        df["segmento_forecast"] == "por_forecast_automatico"
     )
 
     df["aplica_forecast_revision_manual"] = (
-        df["segmento_forecast"] == "forecast_revision_manual"
+        df["segmento_forecast"] == "sin_forecast_por_revision_manual"
     )
 
     df["aplica_forecast_total"] = (
