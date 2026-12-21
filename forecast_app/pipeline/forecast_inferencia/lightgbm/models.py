@@ -11,7 +11,7 @@ from lightgbm import LGBMRegressor
 from mlforecast import MLForecast
 from mlforecast.lag_transforms import RollingMean
 
-from .config import LightGBMConfig
+from .config import MODELO_A, MODELO_B, MODELO_C, LightGBMConfig
 
 COLUMNAS_SERIE = ["unique_id", "ds", "y"]
 
@@ -62,7 +62,7 @@ def validar_historico(df_hist, config):
 def entrenar_predecir_global(df_hist, horizonte, config, incluir_cluster=False):
     """Entrenar A (sin cluster) o B (cluster como variable estática)."""
     cluster = config.columna_segmento
-    nombre = "B_global_cluster" if incluir_cluster else "A_global"
+    nombre = MODELO_B if incluir_cluster else MODELO_A
 
     # A usa solo la serie; B también incorpora el cluster como característica.
     columnas = COLUMNAS_SERIE + ([cluster] if incluir_cluster else [])
@@ -106,7 +106,7 @@ def entrenar_predecir_por_cluster(df_hist, horizonte, config, pred_a):
 
         # Estas columnas se asignan en AMBOS casos, después del if/else.
         metodo = "especializado" if especializado else "fallback_A"
-        pred["modelo"] = "C_por_cluster_hibrido"
+        pred["modelo"] = MODELO_C
         pred[cluster] = segmento
         pred["metodo_cluster"] = metodo
 

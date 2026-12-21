@@ -21,6 +21,7 @@ OUTPUT_DIR = DATA_DIR / "output"
 REPORTS_DIR = FORECAST_APP_DIR / "reports"
 FIGURES_DIR = REPORTS_DIR / "figures" / "05_forecast_inferencia"
 TABLES_DIR = REPORTS_DIR / "tables" / "05_forecast_inferencia"
+RUTA_FORECAST_COMPLETO = TABLES_DIR / "09_forecast_futuro_completo.xlsx"
 
 
 
@@ -38,6 +39,7 @@ RUTA_EXPORTACION = (
 NOMBRE_HOJA_EXPORTACION = "resultado_forecast"
 
 from forecast_app.pipeline.forecast_eda.eda_config import MESES_EVALUACION
+from forecast_app.pipeline.data_preparation.manufacturer_params import MAX_MESES_COBERTURA
 # ============================================================
 # 2. VENTANAS TEMPORALES
 # ============================================================
@@ -45,9 +47,10 @@ from forecast_app.pipeline.forecast_eda.eda_config import MESES_EVALUACION
 FRECUENCIA = "ME"
 
 MESES_ENTRENAMIENTO = None
-MESES_FORECAST_FUTURO = 6
+MESES_FORECAST_FUTURO = MAX_MESES_COBERTURA
 
 VENTANA_DUMMY = 24
+NOMBRE_MODELO_DUMMY = "dummy_promedio_train"
 
 
 # ============================================================

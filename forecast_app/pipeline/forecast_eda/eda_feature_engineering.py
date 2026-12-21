@@ -357,7 +357,7 @@ def calcular_venta_promedio_reciente_last_6m(fila):
 
 def calcular_ratio_venta_reciente_6m(fila):
     """
-    Calcula el ratio de ventas de los últimos 6 meses respecto al promedio de venta en 24 meses.
+    Divide el promedio de los últimos 6 meses entre el promedio de toda la serie recibida.
     """
 
     valores = np.array(fila, dtype=float)
@@ -409,19 +409,19 @@ def calcular_variables_comportamiento_demanda(
     # ============================================================
 
     promedio_venta_24m = ventas_24m.mean(axis=1)
-    desviacion_std_venta_24m = ventas_24m.std(axis=1)
+    desviacion_std_venta_train = ventas_24m.std(axis=1)
 
-    venta_maxima_mensual_24m = ventas_24m.max(axis=1)
-    venta_mediana_mensual_24m = ventas_24m.median(axis=1)
+    venta_maxima_mensual_train = ventas_24m.max(axis=1)
+    venta_mediana_mensual_train = ventas_24m.median(axis=1)
 
-    iqr_venta_24m = (
+    iqr_venta_train = (
         ventas_24m.quantile(0.75, axis=1)
         - ventas_24m.quantile(0.25, axis=1)
     )
 
-    coeficiente_variacion_venta_24m = np.where(
+    coeficiente_variacion_venta_train = np.where(
         promedio_venta_24m > 0,
-        desviacion_std_venta_24m / promedio_venta_24m,
+        desviacion_std_venta_train / promedio_venta_24m,
         0
     )
 
@@ -429,20 +429,20 @@ def calcular_variables_comportamiento_demanda(
     # Variables de picos y concentración
     # ============================================================
 
-    umbral_pico = promedio_venta_24m + desviacion_std_venta_24m
+    umbral_pico = promedio_venta_24m + desviacion_std_venta_train
 
-    cantidad_meses_pico_24m = ventas_24m.gt(
+    cantidad_meses_pico_train = ventas_24m.gt(
         umbral_pico,
         axis=0
     ).sum(axis=1)
 
-    ratio_max_vs_promedio_24m = np.where(
+    ratio_max_vs_promedio_train = np.where(
         promedio_venta_24m > 0,
-        venta_maxima_mensual_24m / promedio_venta_24m,
+        venta_maxima_mensual_train / promedio_venta_24m,
         0
     )
 
-    indice_concentracion_picos_24m = ventas_24m.apply(
+    indice_concentracion_picos_train = ventas_24m.apply(
         calcular_indice_concentracion_picos_24m,
         axis=1
     )
@@ -453,25 +453,25 @@ def calcular_variables_comportamiento_demanda(
 
     meses_con_venta = (ventas_24m > 0).sum(axis=1)
 
-    porcentaje_meses_sin_venta_24m = (
+    porcentaje_meses_sin_venta_train = (
         (ventas_24m <= 0).sum(axis=1)
         / cantidad_meses
         * 100
     )
 
-    venta_promedio_meses_con_venta_24m = np.where(
+    venta_promedio_meses_con_venta_train = np.where(
         meses_con_venta > 0,
         ventas_24m.sum(axis=1) / meses_con_venta,
         0
     )
 
-    adi_24m = np.where(
+    adi_train = np.where(
         meses_con_venta > 0,
         cantidad_meses / meses_con_venta,
         0
     )
 
-    max_meses_consecutivos_sin_venta = ventas_24m.apply(
+    max_meses_consecutivos_sin_venta_train = ventas_24m.apply(
         calcular_max_meses_consecutivos_sin_venta,
         axis=1
     )
@@ -480,7 +480,7 @@ def calcular_variables_comportamiento_demanda(
     # Variables de recencia
     # ============================================================
 
-    meses_desde_ultima_venta = ventas_24m.apply(
+    meses_desde_ultima_venta_train = ventas_24m.apply(
         calcular_meses_desde_ultima_venta,
         axis=1
     )
@@ -489,7 +489,7 @@ def calcular_variables_comportamiento_demanda(
     # Variables de tendencia
     # ============================================================
 
-    pendiente_tendencia_24m = ventas_24m.apply(
+    pendiente_tendencia_train = ventas_24m.apply(
         calcular_pendiente_tendencia,
         axis=1
     )
@@ -516,7 +516,7 @@ def calcular_variables_comportamiento_demanda(
     # Variabilidad en meses activos
     # ============================================================
 
-    cv_meses_con_venta_24m = ventas_24m.apply(
+    cv_meses_con_venta_train = ventas_24m.apply(
         calcular_cv_meses_con_venta,
         axis=1
     )
@@ -525,12 +525,12 @@ def calcular_variables_comportamiento_demanda(
     # Variables de comportamiento reciente
     # ============================================================
 
-    venta_promedio_reciente_last_6m = ventas_24m.apply(
+    venta_promedio_reciente_last_6m_train = ventas_24m.apply(
     calcular_venta_promedio_reciente_last_6m,
     axis=1
     )
 
-    ratio_venta_reciente_6m = ventas_24m.apply(
+    ratio_venta_reciente_6m_train = ventas_24m.apply(
     calcular_ratio_venta_reciente_6m,
     axis=1
     )
@@ -541,24 +541,24 @@ def calcular_variables_comportamiento_demanda(
 
     df_variables = pd.DataFrame(
         {
-            "desviacion_std_venta_24m": desviacion_std_venta_24m,
-            "coeficiente_variacion_venta_24m": coeficiente_variacion_venta_24m,
-            "venta_maxima_mensual_24m": venta_maxima_mensual_24m,
-            "venta_mediana_mensual_24m": venta_mediana_mensual_24m,
-            "iqr_venta_24m": iqr_venta_24m,
-            "cantidad_meses_pico_24m": cantidad_meses_pico_24m,
-            "ratio_max_vs_promedio_24m": ratio_max_vs_promedio_24m,
-            "indice_concentracion_picos_24m": indice_concentracion_picos_24m,
-            "porcentaje_meses_sin_venta_24m": porcentaje_meses_sin_venta_24m,
-            "venta_promedio_meses_con_venta_24m": venta_promedio_meses_con_venta_24m,
-            "adi_24m": adi_24m,
-            "max_meses_consecutivos_sin_venta": max_meses_consecutivos_sin_venta,
-            "meses_desde_ultima_venta": meses_desde_ultima_venta,
-            "pendiente_tendencia_24m": pendiente_tendencia_24m,
+            "desviacion_std_venta_train": desviacion_std_venta_train,
+            "coeficiente_variacion_venta_train": coeficiente_variacion_venta_train,
+            "venta_maxima_mensual_train": venta_maxima_mensual_train,
+            "venta_mediana_mensual_train": venta_mediana_mensual_train,
+            "iqr_venta_train": iqr_venta_train,
+            "cantidad_meses_pico_train": cantidad_meses_pico_train,
+            "ratio_max_vs_promedio_train": ratio_max_vs_promedio_train,
+            "indice_concentracion_picos_train": indice_concentracion_picos_train,
+            "porcentaje_meses_sin_venta_train": porcentaje_meses_sin_venta_train,
+            "venta_promedio_meses_con_venta_train": venta_promedio_meses_con_venta_train,
+            "adi_train": adi_train,
+            "max_meses_consecutivos_sin_venta_train": max_meses_consecutivos_sin_venta_train,
+            "meses_desde_ultima_venta_train": meses_desde_ultima_venta_train,
+            "pendiente_tendencia_train": pendiente_tendencia_train,
             "correlacion_estacional_12m": correlacion_estacional_12m,
-            "cv_meses_con_venta_24m": cv_meses_con_venta_24m,
-            "venta_promedio_reciente_last_6m": venta_promedio_reciente_last_6m,
-            "ratio_venta_reciente_6m": ratio_venta_reciente_6m,
+            "cv_meses_con_venta_train": cv_meses_con_venta_train,
+            "venta_promedio_reciente_last_6m_train": venta_promedio_reciente_last_6m_train,
+            "ratio_venta_reciente_6m_train": ratio_venta_reciente_6m_train,
         },
         index=ventas_24m.index
     )
@@ -586,7 +586,8 @@ def agregar_feature_engineering_a_dataframe(
 ):
     """
     Agrega las variables matemáticas EDA a df_eda usando codigo_articulo
-    como llave primaria.
+    como llave primaria. El Pipeline 03 pasa la matriz del intervalo de
+    entrenamiento mediante el parámetro ventas_24m.
 
     No usa concat por posición.
     Usa merge one_to_one para evitar desalineaciones.

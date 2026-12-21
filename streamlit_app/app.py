@@ -229,7 +229,8 @@ def main():
         mask_dummy = (
         df_best_model_kpi["best_model"]
         .astype(str)
-        .str.startswith("Dummy_promedio_")
+        .str.lower()
+        .str.startswith("dummy_promedio_")
         )
 
         articulos_dummy = df_best_model_kpi.loc[

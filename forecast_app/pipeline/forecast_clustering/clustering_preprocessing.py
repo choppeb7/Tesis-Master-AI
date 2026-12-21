@@ -295,45 +295,34 @@ class PreprocesadorDemanda:
                     ),
             })
 
-            # ----------------------------------------------------
-            # Escalado común después de tratar todas las variables
-            # ----------------------------------------------------
-            #Escalar matriz post winsorizacion y post transformación
-            self.scaler_ = RobustScaler()
-            matriz_escalada = self.scaler_.fit_transform(transformado)
-            escalado = pd.DataFrame(
-                matriz_escalada, columns=self.columnas_, index=original.index
-            )
-            #Escalar matriz post winsorizacion y post transformación
-            self.registro_ = pd.DataFrame(registros)
+        # Ajustar el escalador después de evaluar y tratar todas las variables.
+        self.scaler_ = RobustScaler()
+        matriz_escalada = self.scaler_.fit_transform(transformado)
+        escalado = pd.DataFrame(
+            matriz_escalada, columns=self.columnas_, index=original.index
+        )
+        self.registro_ = pd.DataFrame(registros)
+        self.parametros_scaler_ = pd.DataFrame({
+            "variable": self.columnas_,
+            "mediana_robust_scaler": self.scaler_.center_,
+            "escala_robust_scaler": self.scaler_.scale_,
+        })
+        self.matrices_entrenamiento_ = {
+            "original": original,
+            "post_winsorizacion": winsorizado,
+            "post_transformacion": transformado,
+            "post_escalado": escalado,
+        }
+        self.diagnosticos_ = pd.concat(
+            [
+                diagnosticar_matriz(self.matrices_entrenamiento_[etapa], etapa)
+                for etapa in ETAPAS
+            ],
+            ignore_index=True,
+        )
+        self.comparativo_ = comparar_diagnosticos(self.diagnosticos_)
 
-            #Parametro de escalado por variable
-            self.parametros_scaler_ = pd.DataFrame({
-                "variable": self.columnas_,
-                "mediana_robust_scaler": self.scaler_.center_,
-                "escala_robust_scaler": self.scaler_.scale_,
-            })
-            #diccionario de matrices original, post_wins, post_transf y post_escalado
-            self.matrices_entrenamiento_ = {
-                "original": original,
-                "post_winsorizacion": winsorizado,
-                "post_transformacion": transformado,
-                "post_escalado": escalado,
-            }
-
-            #iteramos el diagnostico de matrices y concatenamos el resultado el diagnostico por cada matriz considera la iteracion por variable
-            self.diagnosticos_ = pd.concat(
-                [
-                    diagnosticar_matriz(self.matrices_entrenamiento_[etapa], etapa)
-                    for etapa in ETAPAS
-                ],
-                ignore_index=True,
-            )
-            #Con esto generamos una sola fila por variable para identifica la evolucion de las metricas respecto a las etapas
-            self.comparativo_ = comparar_diagnosticos(self.diagnosticos_)
-
-            #Todos los parametros aprendidos dentro de self han quedado definidos aprendidos
-            return self
+        return self
 
     def transform(self, X):
         """Replica parámetros aprendidos sin reajustarlos"""

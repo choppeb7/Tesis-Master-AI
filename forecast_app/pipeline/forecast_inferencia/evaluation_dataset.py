@@ -14,13 +14,45 @@ from statsforecast.models import (
 )
 
 
+from .forecast_config import NOMBRE_MODELO_DUMMY, VENTANA_DUMMY
+from .models import calcular_dummy_promedio
+
+
+def redondear_predicciones_evaluacion(predicciones, redondeo):
+    """Aplica la misma política de redondeo a los candidatos de ambas familias."""
+    if redondeo == "ceil":
+        return np.ceil(predicciones).astype(int)
+    if redondeo == "round":
+        return predicciones.round(0).astype(int)
+    return predicciones
+
+
+def validar_cobertura_evaluacion(df_eval, df_test):
+    """Comprueba que cada modelo use los mismos artículos, fechas y reales de test."""
+    claves = ["unique_id", "ds"]
+    columnas = claves + ["y"]
+    referencia = df_test[columnas].sort_values(claves).reset_index(drop=True)
+    if df_eval.empty or referencia.empty or referencia.duplicated(claves).any():
+        raise ValueError("La evaluación requiere un test con claves artículo y fecha únicas.")
+    referencia["y"] = referencia["y"].astype(float)
+
+    for modelo, datos in df_eval.groupby("modelo", dropna=False):
+        reales = datos[columnas].sort_values(claves).reset_index(drop=True)
+        reales["y"] = reales["y"].astype(float)
+        if not reales.equals(referencia):
+            raise ValueError(f"La cobertura o las ventas de test no coinciden para {modelo}.")
+        predicciones = datos["y_pred"].to_numpy(dtype=float)
+        if not np.isfinite(predicciones).all() or (predicciones < 0).any():
+            raise ValueError(f"Predicciones de evaluación no válidas para {modelo}.")
+
+
 def generar_df_eval_long(
     df_train,
     df_test,
     freq="ME",
     incluir_modelos_stats=True,
     incluir_dummy=True,
-    ventana_dummy=24,
+    ventana_dummy=VENTANA_DUMMY,
     redondeo=None
 ):
     """
@@ -36,7 +68,7 @@ def generar_df_eval_long(
     - df_test: dataframe de evaluación con columnas unique_id, ds, y
     - freq: frecuencia temporal. Para cierre de mes usar "ME"
     - incluir_modelos_stats: si True, calcula modelos Croston, IMAPA y TSB
-    - incluir_dummy: si True, calcula Dummy_promedio_Xm
+    - incluir_dummy: si True, calcula dummy_promedio_train
     - ventana_dummy: cantidad de meses usados para promedio histórico
     - redondeo:
         None    -> conserva decimales
@@ -169,34 +201,11 @@ def generar_df_eval_long(
 
     if incluir_dummy:
 
-        nombre_dummy = f"Dummy_promedio_{ventana_dummy}m"
-
-        df_promedio_dummy = (
-            df_train
-            .sort_values(["unique_id", "ds"])
-            .groupby("unique_id", group_keys=False)
-            .tail(ventana_dummy)
-            .groupby("unique_id", as_index=False)
-            .agg(promedio_dummy=("y", "mean"))
-        )
-
-        df_dummy_pred = df_base_pred.merge(
-            df_promedio_dummy,
-            on="unique_id",
-            how="left"
-        )
-
-        df_dummy_pred[nombre_dummy] = (
-            df_dummy_pred["promedio_dummy"]
-            .fillna(0)
-        )
-
+        df_promedio_dummy = calcular_dummy_promedio(df_train, ventana=ventana_dummy)
         df_eval_wide = df_eval_wide.merge(
-            df_dummy_pred[["unique_id", "ds", nombre_dummy]],
-            on=["unique_id", "ds"],
-            how="left",
-            validate="one_to_one"
+            df_promedio_dummy, on="unique_id", how="left", validate="many_to_one"
         )
+        df_eval_wide[NOMBRE_MODELO_DUMMY] = df_eval_wide[NOMBRE_MODELO_DUMMY].fillna(0)
 
     # ------------------------------------------------------------
     # Identificar columnas de modelos
@@ -237,13 +246,9 @@ def generar_df_eval_long(
     # Redondeo opcional
     # ------------------------------------------------------------
 
-    if redondeo == "ceil":
-        for col in columnas_modelos_evaluar:
-            df_eval_wide[col] = np.ceil(df_eval_wide[col]).astype(int)
-
-    elif redondeo == "round":
-        for col in columnas_modelos_evaluar:
-            df_eval_wide[col] = df_eval_wide[col].round(0).astype(int)
+    df_eval_wide[columnas_modelos_evaluar] = redondear_predicciones_evaluacion(
+        df_eval_wide[columnas_modelos_evaluar], redondeo
+    )
 
     # ------------------------------------------------------------
     # Convertir a formato largo

@@ -9,6 +9,7 @@ como main_pipeline.py (incluido por separado, sin cambiar la lógica).
 """
 
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import sys
 import traceback
 
@@ -36,6 +37,8 @@ if str(PROJECT_ROOT) not in sys.path:
 from forecast_app.pipeline.forecast_inferencia import forecast_config as cfg 
 from forecast_app.pipeline.forecast_inferencia.lightgbm import config as cfg_lighgbm 
 from forecast_app.pipeline.forecast_inferencia.main_pipeline import ejecutar_pipeline_forecast
+from forecast_app.pipeline.data_preparation.manufacturer_params import COLUMNA_COBERTURA, RUTA_FABRICANTES
+from forecast_app.pipeline.forecast_eda.eda_config import RUTA_INPUT_FORECAST_FILTER
 
 # Si el cluster ya viene en la metadata del Excel de entrada, dejar None.
 # Si está en otro archivo, indicar la ruta de un Excel/CSV con:
@@ -99,11 +102,25 @@ def main():
     #          contra StatsForecast por SKU y genera forecast futuro.
     # OUTPUT: dict con DataFrames, ganador por SKU y rutas exportadas.
     print("\n[EJECUCIÓN] Iniciando el orquestador principal...", flush=True)
+    df_coberturas = pd.read_excel(
+        RUTA_INPUT_FORECAST_FILTER,
+        usecols=["codigo_articulo", COLUMNA_COBERTURA],
+        dtype={"codigo_articulo": "string"},
+    )
+    parametros_fabricantes = pd.read_excel(RUTA_FABRICANTES)
     resultados = ejecutar_pipeline_forecast(
         config_lightgbm=config_lightgbm,
         df_segmentos_lightgbm=df_segmentos_lightgbm,
+        df_coberturas=df_coberturas,
         generar_reportes=True,
     )
+    with TemporaryDirectory(dir=cfg.RUTA_FORECAST_COMPLETO.parent) as directorio:
+        temporal = Path(directorio) / cfg.RUTA_FORECAST_COMPLETO.name
+        with pd.ExcelWriter(temporal, engine="openpyxl") as libro:
+            resultados["df_forecast_completo"].to_excel(libro, sheet_name="Forecast", index=False)
+            parametros_fabricantes.to_excel(libro, sheet_name="Fabricantes", index=False)
+        temporal.replace(cfg.RUTA_FORECAST_COMPLETO)
+    print(f"Pronósticos completos para recalcular cobertura: {cfg.RUTA_FORECAST_COMPLETO}")
 
     # ========================================================
     # 4. MOSTRAR RESULTADOS PRINCIPALES
@@ -132,10 +149,12 @@ def main():
 
     comparacion = resultados.get("df_comparacion_modelos")
     if comparacion is not None and not comparacion.empty:
-        victorias = (comparacion["mejora_abs"] > 0).sum()
+        victorias = comparacion["familia_ganadora"].eq("LightGBM").sum()
+        mejoras_bias = comparacion["mejora_abs"].gt(0).sum()
         print("\nComparación frente a StatsForecast (mismo test):")
-        print(f"Artículos donde gana LightGBM: {victorias:,} de {len(comparacion):,}")
-        print(f"Porcentaje de victorias:       {100 * victorias / len(comparacion):.1f}%")
+        print(f"Artículos asignados a LightGBM: {victorias:,} de {len(comparacion):,}")
+        print(f"Porcentaje asignado:            {100 * victorias / len(comparacion):.1f}%")
+        print(f"Artículos con menor bias absoluto en LightGBM: {mejoras_bias:,}")
         print(f"Mejora absoluta acumulada*:    {comparacion['mejora_abs'].sum():,.2f}")
         print("* Suma descriptiva; revisar unidades físicas antes de interpretarla.")
 

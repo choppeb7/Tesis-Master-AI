@@ -1,5 +1,6 @@
-"""Ejecuta los seis pipelines y publica el informe para Streamlit."""
+"""Actualiza el informe de Compras y, opcionalmente, publica en Render."""
 
+import argparse
 from datetime import datetime
 import json
 import os
@@ -21,13 +22,16 @@ RUTA_P06 = DIRECTORIO_PANEL / RUTA_REPORTE.name
 RUTA_ESTADO = DIRECTORIO_PANEL / "estado.json" #Indicar si está ejecutándose, completado o falló
 RUTA_LOG = DIRECTORIO_PANEL / "ejecucion.log" #Guardar mensajes y errores de los scripts
 RUTA_BLOQUEO = DIRECTORIO_PANEL / "ejecucion.lock" #mpedir dos ejecuciones simultáneas
+PASO_REPORTE = "run_06_reporte_compras.py"
+PASO_RENDER = "run_07_publicar_compras.py"
 PASOS = (
     "run_01_data_preparation.py",
     "run_02_forecast_filter.py",
     "run_03_forecast_eda.py",
     "run_04_forecast_clustering.py",
     "run_05_forecast_inferencia.py",
-    "run_06_reporte_compras.py",
+    PASO_REPORTE,
+    PASO_RENDER,
 )
 
 
@@ -49,8 +53,9 @@ def publicar_reporte():
         temporal.replace(RUTA_P06)
 
 
-def main():
+def main(*, incluir_render=True):
 
+    pasos = PASOS if incluir_render else PASOS[:-1]
     DIRECTORIO_PANEL.mkdir(parents=True, exist_ok=True)
     #Evaluando si ya hay una ejecución en curso. Si es así, no se ejecuta de nuevo.
     try:
@@ -67,14 +72,13 @@ def main():
             publicar_reporte()
 
         entorno = {**os.environ, "PYTHONIOENCODING": "utf-8"} #creando un diccionario con las variables de entorno, heredamos las variables del sistema y agregamos PYTHONIOENCODING para que los scripts hijos usen UTF-8
-        print(f"variables de entorno: {entorno}", flush=True)
         
         # 2. Abrir el archivo donde registraremos la ejecución.
         with RUTA_LOG.open("w", encoding="utf-8") as log: 
             # 3. Recorrer los scripts en orden.
-            for numero, paso in enumerate(PASOS, start=1):
+            for numero, paso in enumerate(pasos, start=1):
            # Informar qué script estamos ejecutando.
-                mensaje = f"Paso {numero}/{len(PASOS)} · {paso}"
+                mensaje = f"Paso {numero}/{len(pasos)} · {paso}"
 
                 guardar_estado("en ejecución", mensaje)
 
@@ -99,15 +103,15 @@ def main():
                     stderr=subprocess.STDOUT,#stderr es la salida estándar de errores. Con esta instrucción le decimos que los errores también se escriban en el mismo destino configurado para stdout.
                     check=True,# Si un pipeline devuelve un código de error, generar una excepción y detener la secuencia.
                 )
-
-        # ESCENARIO 1: LOS SEIS PIPELINES TERMINARON CORRECTAMENTE
-        paso = "publicación del informe"
-
-        # Publicar el Excel generado por el Pipeline 06.
-        publicar_reporte()
+                if paso == PASO_REPORTE:
+                    publicar_reporte()
+                print(f"Paso completado {numero}/{len(pasos)}", flush=True)
 
         # Informar a Streamlit que la ejecución fue exitosa.
-        guardar_estado("completo", "Se publicó el informe de Compras.")
+        mensaje = "Se publicó el informe de Compras."
+        if incluir_render:
+            mensaje += " Se actualizó Render."
+        guardar_estado("completo", mensaje)
 
         # Devolver código 0: ejecución exitosa.
         return 0
@@ -118,7 +122,11 @@ def main():
     except (OSError, subprocess.CalledProcessError) as error:
 
         # Identificar el paso donde ocurrió el error.
-        mensaje = f"Falló {paso}. Revisa el registro del maestro."
+        if paso == PASO_RENDER:
+            mensaje = "El informe de Compras está actualizado. Falló el paso de publicación en Render."
+        else:
+            mensaje = f"Falló {paso}."
+        mensaje += " Revisa el registro del maestro."
 
         # Informar a Streamlit sobre el fallo.
         guardar_estado("error", mensaje)
@@ -139,4 +147,7 @@ def main():
         RUTA_BLOQUEO.unlink(missing_ok=True)
 
 if __name__ == "__main__":
-    sys.exit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sin-render", action="store_true", help="Ejecutar hasta el informe de Compras.")
+    argumentos = parser.parse_args()
+    sys.exit(main(incluir_render=not argumentos.sin_render))

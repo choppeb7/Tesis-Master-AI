@@ -1,13 +1,101 @@
+from io import BytesIO
 from pathlib import Path
+
+import numpy as np
 import pandas as pd
 
 
+RUTA_FABRICANTES = Path(__file__).resolve().parents[2] / "data" / "input" / "fabricantes_repuestos_cerosa.xlsx"
+COLUMNA_PLAZO_FABRICANTE = "lead_time_promedio_fabricante [dias]"
+COLUMNA_COBERTURA = "meses_objetivo_cobertura"
+MAX_MESES_COBERTURA = 8
 COLUMNAS_FABRICANTES_REQUERIDAS = [
     "codigo_fabricante",
     "marca_fabricante",
     "fabricante_stock",
     "meses_objetivo_cobertura"
 ]
+
+
+def mascara_meses_cobertura(coberturas, cantidad_meses):
+    """Marca los meses pronosticados que cubre cada artículo."""
+    meses = pd.to_numeric(coberturas, errors="coerce")
+    maximo = min(cantidad_meses, MAX_MESES_COBERTURA)
+    invalidos = meses.isna() | ~meses.between(0, maximo) | meses.mod(1).ne(0)
+    if invalidos.any():
+        raise ValueError(f"{COLUMNA_COBERTURA} debe ser un entero entre 0 y {maximo}.")
+    return np.arange(1, cantidad_meses + 1) <= meses.to_numpy(dtype=int)[:, None]
+
+
+def interpretar_fabricante_stock(valores):
+    return valores.astype("string").str.strip().str.casefold().map({
+        "true": True, "1": True, "1.0": True,
+        "false": False, "0": False, "0.0": False,
+    })
+
+
+def validar_excel_fabricantes(contenido):
+    """Revisar la primera hoja y devolver los datos y los errores de parametrización."""
+    archivo = BytesIO(contenido)
+    encabezado = pd.read_excel(archivo, header=None, nrows=1)
+    if encabezado.empty:
+        return pd.DataFrame(), ["La primera hoja está vacía."]
+    columnas = encabezado.iloc[0].dropna()
+    faltantes = {
+        *COLUMNAS_FABRICANTES_REQUERIDAS, "cantidad_articulos", COLUMNA_PLAZO_FABRICANTE,
+    } - set(columnas)
+    errores = []
+    if faltantes:
+        errores.append(f"Faltan columnas requeridas: {', '.join(sorted(faltantes))}.")
+    if columnas.duplicated().any():
+        errores.append("Hay encabezados duplicados en la primera hoja.")
+    if errores:
+        return pd.DataFrame(), errores
+
+    archivo.seek(0)
+    datos = pd.read_excel(archivo)
+    if datos.empty:
+        return datos, ["La primera hoja no contiene fabricantes."]
+
+    def registrar(mascara, mensaje):
+        if mascara.any():
+            filas = ", ".join(str(i + 2) for i in datos.index[mascara][:5])
+            errores.append(f"{mensaje} ({int(mascara.sum())} filas; ejemplos: {filas}).")
+
+    marcas = datos["marca_fabricante"].astype("string").str.strip().str.casefold()
+    codigos = pd.to_numeric(datos["codigo_fabricante"], errors="coerce")
+    activos = interpretar_fabricante_stock(datos["fabricante_stock"])
+    activos_validos = activos.eq(True).fillna(False)
+    registrar(marcas.fillna("").eq(""), "Hay marcas vacías")
+    registrar(marcas.notna() & marcas.duplicated(keep=False), "Hay marcas duplicadas")
+    registrar(
+        ~np.isfinite(codigos) | codigos.mod(1).ne(0) | codigos.lt(-1)
+        | (codigos.eq(-1) & activos_validos),
+        "El código debe ser un entero no negativo; -1 se admite solo para registros inactivos",
+    )
+    registrar(codigos.notna() & codigos.duplicated(keep=False), "Hay códigos duplicados")
+    registrar(activos.isna(), "fabricante_stock debe ser TRUE/FALSE o 1/0")
+    if not activos_validos.any():
+        errores.append("Debe existir al menos un fabricante activo.")
+
+    cantidades = pd.to_numeric(datos["cantidad_articulos"], errors="coerce")
+    registrar(
+        ~np.isfinite(cantidades) | cantidades.lt(0) | cantidades.mod(1).ne(0),
+        "cantidad_articulos debe ser un entero no negativo",
+    )
+    cobertura = pd.to_numeric(datos[COLUMNA_COBERTURA], errors="coerce")
+    registrar(
+        (activos_validos | datos[COLUMNA_COBERTURA].notna())
+        & (~cobertura.between(0, MAX_MESES_COBERTURA) | cobertura.mod(1).ne(0)),
+        f"{COLUMNA_COBERTURA} debe ser un entero entre 0 y {MAX_MESES_COBERTURA}",
+    )
+    plazo = pd.to_numeric(datos[COLUMNA_PLAZO_FABRICANTE], errors="coerce")
+    registrar(
+        (activos_validos | datos[COLUMNA_PLAZO_FABRICANTE].notna()) & (~np.isfinite(plazo) | plazo.lt(0)),
+        f"{COLUMNA_PLAZO_FABRICANTE} debe ser numérico, finito y no negativo cuando se informa o el fabricante está activo",
+    )
+    datos["fabricante_stock"] = activos
+    return datos, errores
 
 
 def cargar_fabricantes_parametrizados(ruta_fabricantes):
@@ -58,10 +146,10 @@ def cargar_fabricantes_parametrizados(ruta_fabricantes):
         errors="coerce"
     )
 
-    df_fabricantes["fabricante_stock"] = (
-        df_fabricantes["fabricante_stock"]
-        .astype(bool)
-    )
+    fabricante_stock = interpretar_fabricante_stock(df_fabricantes["fabricante_stock"])
+    if fabricante_stock.isna().any():
+        raise ValueError("fabricante_stock debe contener TRUE/FALSE o 1/0.")
+    df_fabricantes["fabricante_stock"] = fabricante_stock.astype(bool)
 
     df_fabricantes["meses_objetivo_cobertura"] = pd.to_numeric(
         df_fabricantes["meses_objetivo_cobertura"],

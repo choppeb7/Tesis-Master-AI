@@ -5,6 +5,8 @@
 import pandas as pd
 import numpy as np
 from pipeline.forecast_inferencia.forecast import predecir_best_model_por_articulo
+from .evaluation_dataset import validar_cobertura_evaluacion
+from .forecast_config import VENTANA_DUMMY
 
 def construir_df_forecast_visualizacion(
     df_inferencia,
@@ -12,7 +14,8 @@ def construir_df_forecast_visualizacion(
     meses_evaluacion=6,
     meses_forecast_futuro=6,
     freq="ME",
-    redondeo=None
+    redondeo=None,
+    ventana_dummy=VENTANA_DUMMY,
 ):
     """
     Construye un dataframe final para graficar la serie real,
@@ -90,7 +93,8 @@ def construir_df_forecast_visualizacion(
         df_best_model=df_best_model,
         h=meses_evaluacion,
         freq=freq,
-        redondeo=redondeo
+        redondeo=redondeo,
+        ventana_dummy=ventana_dummy,
     )
 
     df_pred_validacion = df_pred_validacion.merge(
@@ -118,7 +122,8 @@ def construir_df_forecast_visualizacion(
         df_best_model=df_best_model,
         h=meses_forecast_futuro,
         freq=freq,
-        redondeo=redondeo
+        redondeo=redondeo,
+        ventana_dummy=ventana_dummy,
     )
 
     df_pred_futuro["y_real"] = np.nan
@@ -194,3 +199,38 @@ def construir_df_forecast_visualizacion(
     }
 
     return df_forecast_visual, info_split
+
+
+def construir_serie_mensual_ganador(
+    df_train, df_test, predicciones_test, df_best_model, df_forecast_wide, columnas_forecast
+):
+    """Consolida los reales y los pronósticos del modelo seleccionado por artículo."""
+    ganadores = df_best_model[["unique_id", "best_model", "familia"]]
+    test = predicciones_test[["unique_id", "ds", "modelo", "y", "y_pred"]].merge(
+        ganadores[["unique_id", "best_model"]],
+        left_on=["unique_id", "modelo"],
+        right_on=["unique_id", "best_model"],
+        validate="many_to_one",
+    )
+    # Los ganadores forman una sola serie de evaluación aunque varíen por artículo.
+    validar_cobertura_evaluacion(test.assign(modelo="seleccionado"), df_test)
+
+    train = df_train[["unique_id", "ds", "y"]].rename(columns={"y": "y_real"})
+    test = test[["unique_id", "ds", "y", "y_pred"]].rename(columns={"y": "y_real"})
+    futuro = df_forecast_wide.melt(
+        id_vars="unique_id", value_vars=columnas_forecast, var_name="ds", value_name="y_pred"
+    )
+    futuro["ds"] = pd.to_datetime(
+        futuro["ds"].str.removeprefix("forecast_"), format="%Y_%m"
+    ) + pd.offsets.MonthEnd(0)
+
+    serie = pd.concat([
+        train.assign(periodo="Entrenamiento"),
+        test.assign(periodo="Test"),
+        futuro.assign(periodo="Forecast futuro"),
+    ], ignore_index=True)
+    if serie.duplicated(["unique_id", "ds"]).any():
+        raise ValueError("La serie mensual tiene claves artículo y mes duplicadas.")
+    serie = serie.merge(ganadores, on="unique_id", how="left", validate="many_to_one")
+    columnas = ["unique_id", "ds", "periodo", "y_real", "y_pred", "best_model", "familia"]
+    return serie[columnas].sort_values(["unique_id", "ds"]).reset_index(drop=True)

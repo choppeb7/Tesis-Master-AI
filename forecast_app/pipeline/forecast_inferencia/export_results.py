@@ -4,6 +4,7 @@ import numpy as np
 from pathlib import Path
 import pandas as pd
 
+from ..data_preparation.manufacturer_params import COLUMNA_COBERTURA, mascara_meses_cobertura
 from .forecast_config import TABLES_DIR
 
 # ============================================================
@@ -20,7 +21,8 @@ def agregar_forecast_todos_los_articulos(
     columna_periodo="periodo",
     valor_periodo_forecast="Forecast futuro",
     prefijo_forecast="forecast",
-    redondeo=None
+    redondeo=None,
+    devolver_forecast_completo=False,
 ):
     """
     Agrega las predicciones futuras de todos los artículos al dataframe original.
@@ -152,12 +154,26 @@ def agregar_forecast_todos_los_articulos(
     )
 
 
-    # ------------------------------------------------------------
-    # Compra sugerida = suma total del forecast futuro
-    # ------------------------------------------------------------
-    df_forecast_wide = df_forecast_wide[
-        [columna_id_forecast] + columnas_forecast
-    ]
+    completo = df_forecast_wide[[columna_id_forecast] + columnas_forecast]
+    df_resultado, df_forecast_wide = calcular_demanda_y_compra(
+        df_base, completo, columnas_forecast, columna_codigo_df, columna_id_forecast,
+    )
+    salida = df_resultado, df_forecast_wide, columnas_forecast
+    return (*salida, completo) if devolver_forecast_completo else salida
+
+
+def calcular_demanda_y_compra(
+    df_base, forecast_completo, columnas_forecast,
+    columna_codigo_df="codigo_articulo", columna_id_forecast="unique_id",
+):
+    """Aplica la cobertura al forecast operativo y calcula la demanda y el pedido."""
+    df_forecast_wide = forecast_completo[[columna_id_forecast] + columnas_forecast].copy()
+
+    if COLUMNA_COBERTURA in df_base.columns:
+        cobertura = df_base.set_index(columna_codigo_df)[COLUMNA_COBERTURA]
+        cobertura = cobertura.reindex(df_forecast_wide[columna_id_forecast])
+        meses_cubiertos = mascara_meses_cobertura(cobertura, len(columnas_forecast))
+        df_forecast_wide[columnas_forecast] = df_forecast_wide[columnas_forecast].where(meses_cubiertos)
 
     df_forecast_wide["demanda_proyectada"] = df_forecast_wide[columnas_forecast].sum(axis=1)
 
@@ -190,12 +206,12 @@ def agregar_forecast_todos_los_articulos(
 
     df_resultado["compra_sugerida"] = (
         np.ceil(necesidad_neta.clip(lower=0))
-        .where(df_resultado["demanda_proyectada"].notna(), 0)
+        .where(df_resultado[columnas_forecast].notna().any(axis=1), 0)
         .astype(int)
     )
     df_resultado["demanda_proyectada"] = df_resultado["demanda_proyectada"].fillna(0)
 
-    return df_resultado, df_forecast_wide, columnas_forecast
+    return df_resultado, df_forecast_wide
 
 
 
@@ -228,10 +244,12 @@ def exportar_tablas_forecast(resultados):
     "df_eval_wide": "01_evaluacion_mensual_por_modelo.xlsx",
     "df_eval_long": "02_evaluacion_mensual_formato_largo.xlsx",
     "df_metricas": "03_metricas_por_articulo_y_modelo.xlsx",
+    "df_metricas_consolidadas": "01b_metricas_consolidadas_por_articulo_y_modelo.xlsx",
     "df_best_model": "04_modelo_ganador_por_articulo.xlsx",
     #"df_dummy_por_categoria_wape": "05_resumen_dummy_por_categoria_wape.xlsx",
     "df_forecast_wide": "06_forecast_futuro_por_articulo.xlsx",
-    "df_resultado_final": "07_resultado_final_y_compra_sugerida.xlsx"
+    "df_resultado_final": "07_resultado_final_y_compra_sugerida.xlsx",
+    "df_serie_mensual_ganador": "08_serie_mensual_train_test_forecast.xlsx",
     }
     
     for clave, nombre_archivo in tablas_forecast.items():

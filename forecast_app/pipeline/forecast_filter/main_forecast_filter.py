@@ -80,6 +80,9 @@ def ejecutar_forecast_filter(
     print("Aplicando reglas de filtro y segmentación de forecast...")
 
     df_segmentado= clasificar_segmento_forecast(df_forecast_preparado)
+    stock_en_mano = pd.to_numeric(df_segmentado["stock_en_mano"], errors="coerce")
+    ultimo_precio_compra = pd.to_numeric(df_segmentado["ultimo_precio_compra"], errors="coerce")
+    df_segmentado["monto_inventario"] = stock_en_mano.mul(ultimo_precio_compra)
     print("Segmentación aplicada correctamente ✅")
 
     print("\nDistribución segmento_forecast:")

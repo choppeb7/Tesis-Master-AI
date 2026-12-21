@@ -15,7 +15,7 @@ import pandas as pd
 from ..metrics import calcular_metricas, evaluando_metricas_por_articulo_modelo
 
 
-MODELOS = ("A_global", "B_global_cluster", "C_por_cluster_hibrido")
+from .config import MODELO_A, MODELO_B, MODELO_C, MODELOS
 
 
 def preparar_predicciones_evaluacion(df_eval):
@@ -186,9 +186,9 @@ def comparar_enfoques(metricas_globales):
 
     # 2. Definir las tres comparaciones de nuestra investigación.
     pares = [
-        ("A_global", "B_global_cluster"),
-        ("B_global_cluster", "C_por_cluster_hibrido"),
-        ("A_global", "C_por_cluster_hibrido"),
+        (MODELO_A, MODELO_B),
+        (MODELO_B, MODELO_C),
+        (MODELO_A, MODELO_C),
     ]
 
     resultados = []
@@ -241,7 +241,7 @@ def comparar_enfoques(metricas_globales):
 
 
 def seleccionar_mejor_enfoque(metricas_globales):
-    """Elegir A/B/C por menor ERROR DEL HORIZONTE en VALIDACIÓN."""
+    """Elegir A/B/C por menor error operativo del horizonte en test."""
     tabla = metricas_globales[
         metricas_globales["modelo"].isin(MODELOS)
     ].copy()
@@ -254,11 +254,11 @@ def seleccionar_mejor_enfoque(metricas_globales):
     if not np.isfinite(tabla["error_horizonte_total"].to_numpy(dtype=float)).all():
         raise ValueError("El error del horizonte contiene valores no finitos.")
 
-    # 3. Prioridad: error acumulado por artículo, WAPE, RMSE, MAE.
+    # 3. Prioridad: error acumulado por artículo, WAPE y RMSE.
     #    WAPE puede ser NaN si toda la demanda es cero: el error del
     #    horizonte sigue permitiendo ordenar las alternativas.
     tabla = tabla.sort_values(
-        ["error_horizonte_total", "WAPE", "RMSE", "MAE", "modelo"],
+        ["error_horizonte_total", "WAPE", "RMSE", "modelo"],
         na_position="last",
     )
 

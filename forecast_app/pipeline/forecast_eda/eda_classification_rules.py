@@ -78,12 +78,12 @@ from pipeline.forecast_eda.eda_config import (
 
 VARIABLES_REQUERIDAS_CLASIFICACION_EDA = [
     "meses_con_venta_24m",
-    "porcentaje_meses_sin_venta_24m",
-    "meses_desde_ultima_venta",
-    "coeficiente_variacion_venta_24m",
-    "pendiente_tendencia_24m",
+    "porcentaje_meses_sin_venta_train",
+    "meses_desde_ultima_venta_train",
+    "coeficiente_variacion_venta_train",
+    "pendiente_tendencia_train",
     "correlacion_estacional_12m",
-    "indice_concentracion_picos_24m"
+    "indice_concentracion_picos_train"
 ]
 
 
@@ -192,9 +192,9 @@ def clasificar_intermitencia(df_eda):
     """
 
     condiciones = [
-        df_eda["porcentaje_meses_sin_venta_24m"] <= UMBRAL_BAJA_INTERMITENCIA_PCT,
-        df_eda["porcentaje_meses_sin_venta_24m"] <= UMBRAL_INTERMITENCIA_MODERADA_PCT,
-        df_eda["porcentaje_meses_sin_venta_24m"] <= UMBRAL_ALTA_INTERMITENCIA_PCT
+        df_eda["porcentaje_meses_sin_venta_train"] <= UMBRAL_BAJA_INTERMITENCIA_PCT,
+        df_eda["porcentaje_meses_sin_venta_train"] <= UMBRAL_INTERMITENCIA_MODERADA_PCT,
+        df_eda["porcentaje_meses_sin_venta_train"] <= UMBRAL_ALTA_INTERMITENCIA_PCT
     ]
 
     resultados = [
@@ -216,10 +216,10 @@ def clasificar_recencia_venta(df_eda):
     """
 
     condiciones = [
-        df_eda["meses_desde_ultima_venta"] <= UMBRAL_VENTA_MUY_RECIENTE_MESES,
-        df_eda["meses_desde_ultima_venta"] <= UMBRAL_VENTA_RECIENTE_MESES,
-        df_eda["meses_desde_ultima_venta"] <= UMBRAL_VENTA_MODERADAMENTE_RECIENTE_MESES,
-        df_eda["meses_desde_ultima_venta"] <= UMBRAL_VENTA_ANTIGUA_MESES
+        df_eda["meses_desde_ultima_venta_train"] <= UMBRAL_VENTA_MUY_RECIENTE_MESES,
+        df_eda["meses_desde_ultima_venta_train"] <= UMBRAL_VENTA_RECIENTE_MESES,
+        df_eda["meses_desde_ultima_venta_train"] <= UMBRAL_VENTA_MODERADAMENTE_RECIENTE_MESES,
+        df_eda["meses_desde_ultima_venta_train"] <= UMBRAL_VENTA_ANTIGUA_MESES
     ]
 
     resultados = [
@@ -242,9 +242,9 @@ def clasificar_variabilidad(df_eda):
     """
 
     condiciones = [
-        df_eda["coeficiente_variacion_venta_24m"] <= UMBRAL_BAJA_VARIABILIDAD_CV,
-        df_eda["coeficiente_variacion_venta_24m"] <= UMBRAL_VARIABILIDAD_MODERADA_CV,
-        df_eda["coeficiente_variacion_venta_24m"] <= UMBRAL_ALTA_VARIABILIDAD_CV
+        df_eda["coeficiente_variacion_venta_train"] <= UMBRAL_BAJA_VARIABILIDAD_CV,
+        df_eda["coeficiente_variacion_venta_train"] <= UMBRAL_VARIABILIDAD_MODERADA_CV,
+        df_eda["coeficiente_variacion_venta_train"] <= UMBRAL_ALTA_VARIABILIDAD_CV
     ]
 
     resultados = [
@@ -266,8 +266,8 @@ def clasificar_tendencia(df_eda):
     """
 
     condiciones = [
-        df_eda["pendiente_tendencia_24m"] > UMBRAL_TENDENCIA,
-        df_eda["pendiente_tendencia_24m"] < -UMBRAL_TENDENCIA
+        df_eda["pendiente_tendencia_train"] > UMBRAL_TENDENCIA,
+        df_eda["pendiente_tendencia_train"] < -UMBRAL_TENDENCIA
     ]
 
     resultados = [
@@ -288,8 +288,8 @@ def clasificar_concentracion_picos(df_eda):
     """
 
     condiciones = [
-        df_eda["indice_concentracion_picos_24m"] <= UMBRAL_BAJA_CONCENTRACION_PICOS,
-        df_eda["indice_concentracion_picos_24m"] <= UMBRAL_CONCENTRACION_MODERADA_PICOS
+        df_eda["indice_concentracion_picos_train"] <= UMBRAL_BAJA_CONCENTRACION_PICOS,
+        df_eda["indice_concentracion_picos_train"] <= UMBRAL_CONCENTRACION_MODERADA_PICOS
     ]
 
     resultados = [

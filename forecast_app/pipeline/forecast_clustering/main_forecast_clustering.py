@@ -145,8 +145,13 @@ def _guardar_graficas(nombre_grupo, rutas, df_metricas, k_optimo, k_codo, df_det
         figura = crear()
         if figura is None:
             raise ValueError(f"La función gráfica no devolvió una Figure: {nombre_final}")
-        # Sin duplicar el título particular de cada gráfica.
-        figura.suptitle(f"Grupo de inventario: {nombre_grupo}", fontsize=12, fontweight="bold")
+        titulo_grupo = f"Grupo de inventario: {nombre_grupo}"
+        titulo_figura = figura.get_suptitle()
+        if titulo_figura:
+            titulo_grupo = f"{titulo_grupo}\n{titulo_figura}"
+
+        figura.suptitle(titulo_grupo, fontsize="large", fontweight="normal")
+        figura.tight_layout(pad=1.4)
         ruta = guardar_figura(figura, nombre_final, carpeta=rutas["figuras"])
         rutas_figuras.append(ruta)
 
@@ -229,8 +234,9 @@ def ejecutar_clustering_grupo(nombre_grupo, df_input, df_eda, X, variables):
     print(f"{prefijo} [2/7] Winsorización, transformaciones y RobustScaler...")
     # Experimento de sensibilidad
     variables_excluir = [
-    "pendiente_tendencia_24m",
-    "total_unidades_vendidas_train",
+        "pendiente_tendencia_train",
+        "pendiente_tendencia_24m",  # Compatible con entradas históricas del Pipeline 03.
+        "total_unidades_vendidas_train",
     ]
 
     X_experimento = X.drop(columns=variables_excluir, errors="ignore")

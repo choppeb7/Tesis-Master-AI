@@ -647,6 +647,7 @@ LeadTimeArticulo AS (
 SELECT
     T0.ItemCode AS [codigo_articulo],
     T0.ItemName AS [descripcion_completa],
+    T0.FrgnName AS [descripcion_idioma_extranjero],
     TG.ItmsGrpNam AS [grupo_articulo],
 
     T0.U_CI_CAT AS [categoria],
@@ -659,6 +660,7 @@ SELECT
     T0.LastPurDat AS [ultima_fecha_compra],
     T0.LastPurPrc AS [ultimo_precio_compra],
 
+    T0.AvgPrice AS [costo_promedio_articulo],
     INV.AvgPrice AS [costo_promedio],
     INV.WhsCode AS [codigo_bodega],
     INV.OnHand AS [stock_en_mano],

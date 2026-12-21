@@ -110,8 +110,8 @@ VARIABLES_BASE_DEMANDA = [
     "cantidad_clientes_24m",
     "meses_con_venta_24m",
     "frecuencia_venta_24m_pct",
-    #"venta_promedio_reciente_last_6m",
-    #"ratio_venta_reciente_6m"
+    #"venta_promedio_reciente_last_6m_train",
+    #"ratio_venta_reciente_6m_train"
 ]
 
 COLUMNAS_CONTEXTO_EDA = [
@@ -142,36 +142,36 @@ VARIABLES_CALCULADAS_EDA = [
     # ------------------------------------------------------------
     # Distribución mensual
     # ------------------------------------------------------------
-    "desviacion_std_venta_24m",
-    "coeficiente_variacion_venta_24m",
-    "venta_maxima_mensual_24m",
-    "venta_mediana_mensual_24m",
-    "iqr_venta_24m",
+    "desviacion_std_venta_train",
+    "coeficiente_variacion_venta_train",
+    "venta_maxima_mensual_train",
+    "venta_mediana_mensual_train",
+    "iqr_venta_train",
 
     # ------------------------------------------------------------
     # Picos y concentración de demanda
     # ------------------------------------------------------------
-    "cantidad_meses_pico_24m",
-    "ratio_max_vs_promedio_24m",
-    "indice_concentracion_picos_24m",
+    "cantidad_meses_pico_train",
+    "ratio_max_vs_promedio_train",
+    "indice_concentracion_picos_train",
 
     # ------------------------------------------------------------
     # Intermitencia y frecuencia
     # ------------------------------------------------------------
-    "porcentaje_meses_sin_venta_24m",
-    "venta_promedio_meses_con_venta_24m",
-    "adi_24m",
-    "max_meses_consecutivos_sin_venta",
+    "porcentaje_meses_sin_venta_train",
+    "venta_promedio_meses_con_venta_train",
+    "adi_train",
+    "max_meses_consecutivos_sin_venta_train",
 
     # ------------------------------------------------------------
     # Recencia
     # ------------------------------------------------------------
-    "meses_desde_ultima_venta",
+    "meses_desde_ultima_venta_train",
 
     # ------------------------------------------------------------
     # Tendencia
     # ------------------------------------------------------------
-    "pendiente_tendencia_24m",
+    "pendiente_tendencia_train",
 
     # ------------------------------------------------------------
     # Estacionalidad
@@ -181,13 +181,13 @@ VARIABLES_CALCULADAS_EDA = [
     # ------------------------------------------------------------
     # Variabilidad solo en meses con venta
     # ------------------------------------------------------------
-    "cv_meses_con_venta_24m",
+    "cv_meses_con_venta_train",
 
     # ------------------------------------------------------------
     # Venta reciente y ratio de venta reciente
     # ------------------------------------------------------------
-    "venta_promedio_reciente_last_6m",
-    "ratio_venta_reciente_6m"
+    "venta_promedio_reciente_last_6m_train",
+    "ratio_venta_reciente_6m_train"
 ]
 
 # ============================================================
@@ -195,14 +195,14 @@ VARIABLES_CALCULADAS_EDA = [
 # ============================================================
 
 PARES_DISPERSION_EXPLORATORIO_EDA = [
-    ("adi_24m", "cv_meses_con_venta_24m"),
-    ("meses_con_venta_24m", "coeficiente_variacion_venta_24m"),
-    ("venta_promedio_mensual_24m", "desviacion_std_venta_24m"),
-    ("ratio_venta_reciente_6m", "pendiente_tendencia_24m"),
-    ("meses_desde_ultima_venta", "max_meses_consecutivos_sin_venta"),
-    ("cantidad_meses_pico_24m", "indice_concentracion_picos_24m"),
+    ("adi_train", "cv_meses_con_venta_train"),
+    ("meses_con_venta_24m", "coeficiente_variacion_venta_train"),
+    ("venta_promedio_mensual_24m", "desviacion_std_venta_train"),
+    ("ratio_venta_reciente_6m_train", "pendiente_tendencia_train"),
+    ("meses_desde_ultima_venta_train", "max_meses_consecutivos_sin_venta_train"),
+    ("cantidad_meses_pico_train", "indice_concentracion_picos_train"),
     ("total_unidades_vendidas_24m", "cantidad_clientes_24m"),
-    ("correlacion_estacional_12m", "coeficiente_variacion_venta_24m"),
+    ("correlacion_estacional_12m", "coeficiente_variacion_venta_train"),
 ]
 
 # ============================================================
@@ -226,24 +226,24 @@ VARIABLES_CLUSTER_CANDIDATAS = [
     "frecuencia_venta_train_pct",
 
     # Variables calculadas
-    "desviacion_std_venta_24m",
-    "coeficiente_variacion_venta_24m",
-    "venta_maxima_mensual_24m",
-    "venta_mediana_mensual_24m",
-    "iqr_venta_24m",
-    "cantidad_meses_pico_24m",
-    "ratio_max_vs_promedio_24m",
-    "indice_concentracion_picos_24m",
-    "porcentaje_meses_sin_venta_24m",
-    "venta_promedio_meses_con_venta_24m",
-    "adi_24m",
-    "max_meses_consecutivos_sin_venta",
-    "meses_desde_ultima_venta",
-    "pendiente_tendencia_24m",
+    "desviacion_std_venta_train",
+    "coeficiente_variacion_venta_train",
+    "venta_maxima_mensual_train",
+    "venta_mediana_mensual_train",
+    "iqr_venta_train",
+    "cantidad_meses_pico_train",
+    "ratio_max_vs_promedio_train",
+    "indice_concentracion_picos_train",
+    "porcentaje_meses_sin_venta_train",
+    "venta_promedio_meses_con_venta_train",
+    "adi_train",
+    "max_meses_consecutivos_sin_venta_train",
+    "meses_desde_ultima_venta_train",
+    "pendiente_tendencia_train",
     "correlacion_estacional_12m",
-    "cv_meses_con_venta_24m",
-    "venta_promedio_reciente_last_6m",
-    "ratio_venta_reciente_6m"
+    "cv_meses_con_venta_train",
+    "venta_promedio_reciente_last_6m_train",
+    "ratio_venta_reciente_6m_train"
 ]
 
 
@@ -259,14 +259,14 @@ VARIABLES_CLUSTER_FINAL = [
     "conteo_facturas_24m",
     "cantidad_clientes_24m",
     "meses_con_venta_24m",
-    "ratio_venta_reciente_6m",
-    "coeficiente_variacion_venta_24m",
-    "cantidad_meses_pico_24m",
-    "max_meses_consecutivos_sin_venta",
-    "meses_desde_ultima_venta",
-    "pendiente_tendencia_24m",
+    "ratio_venta_reciente_6m_train",
+    "coeficiente_variacion_venta_train",
+    "cantidad_meses_pico_train",
+    "max_meses_consecutivos_sin_venta_train",
+    "meses_desde_ultima_venta_train",
+    "pendiente_tendencia_train",
     "correlacion_estacional_12m",
-    "cv_meses_con_venta_24m"
+    "cv_meses_con_venta_train"
 ]
 
 
@@ -412,12 +412,12 @@ COLUMNAS_CLASIFICACION_EDA = [
 
 VARIABLES_REQUERIDAS_CLASIFICACION_EDA = [
     "meses_con_venta_24m",
-    "porcentaje_meses_sin_venta_24m",
-    "meses_desde_ultima_venta",
-    "coeficiente_variacion_venta_24m",
-    "pendiente_tendencia_24m",
+    "porcentaje_meses_sin_venta_train",
+    "meses_desde_ultima_venta_train",
+    "coeficiente_variacion_venta_train",
+    "pendiente_tendencia_train",
     "correlacion_estacional_12m",
-    "indice_concentracion_picos_24m"
+    "indice_concentracion_picos_train"
 ]
 # ============================================================
 # VARIABLES NUMÉRICAS PARA TABLAS DESCRIPTIVAS
@@ -430,17 +430,17 @@ VARIABLES_DESCRIPTIVAS_EDA = [
     "cantidad_clientes_24m",
     "meses_con_venta_24m",
     "frecuencia_venta_24m_pct",
-    "ratio_venta_reciente_6m",
-    "coeficiente_variacion_venta_24m",
-    "cantidad_meses_pico_24m",
-    "indice_concentracion_picos_24m",
-    "porcentaje_meses_sin_venta_24m",
-    "adi_24m",
-    "max_meses_consecutivos_sin_venta",
-    "meses_desde_ultima_venta",
-    "pendiente_tendencia_24m",
+    "ratio_venta_reciente_6m_train",
+    "coeficiente_variacion_venta_train",
+    "cantidad_meses_pico_train",
+    "indice_concentracion_picos_train",
+    "porcentaje_meses_sin_venta_train",
+    "adi_train",
+    "max_meses_consecutivos_sin_venta_train",
+    "meses_desde_ultima_venta_train",
+    "pendiente_tendencia_train",
     "correlacion_estacional_12m",
-    "cv_meses_con_venta_24m"
+    "cv_meses_con_venta_train"
 ]
 
 
@@ -514,14 +514,14 @@ VARIABLES_HISTOGRAMAS_EDA = [
     "cantidad_clientes_24m",
     "meses_con_venta_24m",
     "frecuencia_venta_24m_pct",
-    "coeficiente_variacion_venta_24m",
-    "porcentaje_meses_sin_venta_24m",
-    "adi_24m",
-    "max_meses_consecutivos_sin_venta",
-    "meses_desde_ultima_venta",
-    "pendiente_tendencia_24m",
+    "coeficiente_variacion_venta_train",
+    "porcentaje_meses_sin_venta_train",
+    "adi_train",
+    "max_meses_consecutivos_sin_venta_train",
+    "meses_desde_ultima_venta_train",
+    "pendiente_tendencia_train",
     "correlacion_estacional_12m",
-    "cv_meses_con_venta_24m"
+    "cv_meses_con_venta_train"
 ]
 
 
@@ -539,20 +539,20 @@ SCATTER_PLOTS_EDA = [
     },
     {
         "x": "frecuencia_venta_24m_pct",
-        "y": "porcentaje_meses_sin_venta_24m",
+        "y": "porcentaje_meses_sin_venta_train",
         "hue": "clasificacion_intermitencia_24m",
         "titulo": "Frecuencia de venta vs meses sin venta",
         "nombre_archivo": "09_scatter_frecuencia_vs_intermitencia.png"
     },
     {
         "x": "meses_con_venta_24m",
-        "y": "coeficiente_variacion_venta_24m",
+        "y": "coeficiente_variacion_venta_train",
         "hue": "clasificacion_variabilidad_24m",
         "titulo": "Meses con venta vs variabilidad",
         "nombre_archivo": "10_scatter_meses_con_venta_vs_variabilidad.png"
     },
     {
-        "x": "indice_concentracion_picos_24m",
+        "x": "indice_concentracion_picos_train",
         "y": "correlacion_estacional_12m",
         "hue": "clasificacion_concentracion_picos_24m",
         "titulo": "Concentración de picos vs señal estacional",
@@ -604,7 +604,7 @@ COLUMNAS_REQUERIDAS_INPUT = [
     "cantidad_clientes_24m",
     "meses_con_venta_24m",
     "frecuencia_venta_24m_pct",
-    #"ratio_venta_reciente_6m"
+    #"ratio_venta_reciente_6m_train"
 ]
 
 

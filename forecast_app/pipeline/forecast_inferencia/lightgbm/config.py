@@ -49,11 +49,17 @@ def obtener_rutas_exportacion_lightgbm(nombre_archivo):
     # 4. Devolver ambas rutas.
     return ruta_tabla, ruta_figura
 
+MODELO_A = "A_LightGBM_Global_sin_Cluster"
+MODELO_B = "B_LightGBM_Global_con_Cluster"
+MODELO_C = "C_LightGBM_por_Cluster_Hibrido"
+MODELOS = (MODELO_A, MODELO_B, MODELO_C)
+
 NOMBRES = {
-    "A_global": "A - Global",
-    "B_global_cluster": "B - Global con cluster",
-    "C_por_cluster_hibrido": "C - Por cluster híbrido"
+    MODELO_A: "A - Global sin clúster",
+    MODELO_B: "B - Global con clúster",
+    MODELO_C: "C - Por clúster (híbrido)",
 }
+
 
 @dataclass
 class LightGBMConfig:
@@ -69,7 +75,7 @@ class LightGBMConfig:
     horizonte_test: int = cfg.MESES_EVALUACION
     horizonte_futuro: int = cfg.MESES_FORECAST_FUTURO
 
-    # Configuración de validación interna dentro del training de LightGBM
+    # Parámetros para el módulo de validación histórica, fuera del Pipeline 05.
     horizonte_validacion: int = 6
     ventanas_validacion: int = 1
 

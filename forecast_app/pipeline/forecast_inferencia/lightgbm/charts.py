@@ -12,7 +12,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from . config import TABLAS_LIGHTGBM, FIGURAS_LIGHTGBM, NOMBRES
+from .config import TABLAS_LIGHTGBM, FIGURAS_LIGHTGBM, MODELOS, NOMBRES
 
 
 from forecast_app.utils.reporting import (
@@ -164,7 +164,7 @@ def guardar_pastel_ganadores(
     fig, ax = plt.subplots(figsize=figsize)
 
     valores = df["articulos"]
-    categorias = df["best_model"]
+    categorias = df["best_model"].replace(NOMBRES)
 
     wedges, _, _ = ax.pie(
         valores,
@@ -225,7 +225,7 @@ def guardar_barras_ganadores(
     fig, ax = plt.subplots(figsize=figsize)
 
     barras = ax.bar(
-        df["best_model"],
+        df["best_model"].replace(NOMBRES),
         df["articulos"],
         color=color_barras
     )
@@ -333,11 +333,7 @@ def guardar_heatmap_metricas_cluster(
     # Ordenar los clusters y metodologías.
     matriz = matriz.sort_index()
 
-    orden_modelos = [
-        "A_global",
-        "B_global_cluster",
-        "C_por_cluster_hibrido"
-    ]
+    orden_modelos = MODELOS
 
     columnas_ordenadas = [
         modelo for modelo in orden_modelos
@@ -384,7 +380,7 @@ def guardar_heatmap_metricas_cluster(
 
     # Etiquetas de filas y columnas.
     ax.set_xticks(range(len(matriz.columns)))
-    ax.set_xticklabels(matriz.columns)
+    ax.set_xticklabels([NOMBRES.get(modelo, modelo) for modelo in matriz.columns])
 
     ax.set_yticks(range(len(matriz.index)))
     ax.set_yticklabels(matriz.index)
@@ -506,11 +502,7 @@ def guardar_barras_errores_globales(
     # 2. ORDENAR METODOLOGÍAS
     # =================================================
 
-    orden_modelos = [
-        "A_global",
-        "B_global_cluster",
-        "C_por_cluster_hibrido"
-    ]
+    orden_modelos = MODELOS
 
     datos["modelo"] = pd.Categorical(
         datos["modelo"],
@@ -576,7 +568,7 @@ def guardar_barras_errores_globales(
 
     ax.set_xticks(x)
     ax.set_xticklabels(
-        datos["modelo"].astype(str),
+        datos["modelo"].astype(str).replace(NOMBRES),
         rotation=rotacion_xticks,
         ha="right"
     )
@@ -620,7 +612,7 @@ def guardar_radiografia_boxplots_lightgbm(
     de las metodologías LightGBM A, B y C.
 
     INPUT:
-        df: metricas_validacion["articulos"]
+        df: metricas_test["articulos"]
 
         Columnas:
         unique_id | modelo | ventana |
@@ -649,11 +641,7 @@ def guardar_radiografia_boxplots_lightgbm(
         "RMSE"
     ]
 
-    modelos = [
-        "A_global",
-        "B_global_cluster",
-        "C_por_cluster_hibrido"
-    ]
+    modelos = MODELOS
 
     etiquetas = ["A", "B", "C"]
 
@@ -779,11 +767,7 @@ def guardar_barras_apiladas_ganadores_por_cluster(
     ).fillna(0)
 
     # 2. Orden sugerido de modelos.
-    orden_modelos = [
-        "A_global",
-        "B_global_cluster",
-        "C_por_cluster_hibrido"
-    ]
+    orden_modelos = MODELOS
 
     columnas_presentes = [
         modelo for modelo in orden_modelos
@@ -810,7 +794,7 @@ def guardar_barras_apiladas_ganadores_por_cluster(
             y=np.arange(len(matriz)),
             width=valores,
             left=base,
-            label=modelo
+            label=NOMBRES.get(modelo, modelo)
         )
 
         if mostrar_etiquetas:

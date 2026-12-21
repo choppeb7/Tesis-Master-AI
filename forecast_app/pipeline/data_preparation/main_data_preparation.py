@@ -13,6 +13,7 @@ if str(FORECAST_APP_DIR) not in sys.path:
 from pipeline.data_preparation.connections import crear_engine_sqlserver
 from pipeline.data_preparation.date_config import construir_configuracion_fechas
 from pipeline.data_preparation.manufacturer_params import (
+    RUTA_FABRICANTES,
     cargar_fabricantes_parametrizados,
     obtener_fabricantes_considerados,
     construir_condicion_fabricantes_sql
@@ -46,15 +47,7 @@ def resolver_ruta_fabricantes(ruta_fabricantes=None):
     if ruta_fabricantes is not None:
         return Path(ruta_fabricantes)
 
-    project_root = Path(__file__).resolve().parents[3]
-
-    return (
-        project_root
-        / "forecast_app"
-        / "data"
-        / "input"
-        / "fabricantes_repuestos_cerosa.xlsx"
-    )
+    return RUTA_FABRICANTES
 
 
 def resolver_directorio_output(directorio_output=None):
@@ -233,6 +226,8 @@ def ejecutar_preparacion_datos(
         columnas_minimas=[
             "codigo_articulo",
             "descripcion_completa",
+            "descripcion_idioma_extranjero",
+            "costo_promedio_articulo",
             "marca_fabricante",
             "stock_en_mano",
             "total_unidades_vendidas_24m"

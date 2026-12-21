@@ -22,12 +22,17 @@ from statsforecast import StatsForecast
 from statsforecast.models import CrostonClassic, CrostonOptimized, CrostonSBA, IMAPA, TSB
 
 
+from .forecast_config import NOMBRE_MODELO_DUMMY, VENTANA_DUMMY
+from .models import calcular_dummy_promedio
+
+
 def predecir_best_model_por_articulo(
     df_train,
     df_best_model,
     h,
     freq="ME",
-    redondeo=None
+    redondeo=None,
+    ventana_dummy=VENTANA_DUMMY,
 ):
     """
     Genera predicciones usando el modelo ganador de cada artículo.
@@ -121,29 +126,16 @@ def predecir_best_model_por_articulo(
 
     for modelo_dummy in modelos_dummy:
 
-        match = re.search(r"(\d+)m", str(modelo_dummy).lower())
-
-        if match:
-            ventana = int(match.group(1))
-        else:
-            ventana = 24
-
-        df_promedio = (
-            df_train
-            .sort_values(["unique_id", "ds"])
-            .groupby("unique_id", group_keys=False)
-            .tail(ventana)
-            .groupby("unique_id", as_index=False)
-            .agg(promedio_dummy=("y", "mean"))
+        # Los resultados históricos guardaban el tamaño de la ventana en el nombre.
+        match = re.search(r"(\d+)m$", str(modelo_dummy).lower())
+        ventana = int(match.group(1)) if match else ventana_dummy
+        df_promedio = calcular_dummy_promedio(df_train, ventana=ventana).rename(
+            columns={NOMBRE_MODELO_DUMMY: modelo_dummy}
         )
-
         df_dummy_pred = df_base_pred.merge(
-            df_promedio,
-            on="unique_id",
-            how="left"
+            df_promedio, on="unique_id", how="left", validate="many_to_one"
         )
-
-        df_dummy_pred[modelo_dummy] = df_dummy_pred["promedio_dummy"].fillna(0)
+        df_dummy_pred[modelo_dummy] = df_dummy_pred[modelo_dummy].fillna(0)
 
         df_pred_all = df_pred_all.merge(
             df_dummy_pred[["unique_id", "ds", modelo_dummy]],

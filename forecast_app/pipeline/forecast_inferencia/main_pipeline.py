@@ -12,20 +12,31 @@ if str(FORECAST_APP_DIR) not in sys.path:
     sys.path.insert(0, str(FORECAST_APP_DIR))
 
 from pipeline.forecast_inferencia import forecast_config as cfg
+from pipeline.data_preparation.manufacturer_params import COLUMNA_COBERTURA, mascara_meses_cobertura
 from pipeline.forecast_inferencia.data_loader import cargar_matriz_ventas
 from pipeline.forecast_inferencia.preprocessing import preparar_formato_forecast_y_metadata
 from pipeline.forecast_inferencia.train_test_split import separar_train_test_df_inferencia
-from pipeline.forecast_inferencia.evaluation_dataset import generar_df_eval_long
+from pipeline.forecast_inferencia.evaluation_dataset import (
+    generar_df_eval_long,
+    redondear_predicciones_evaluacion,
+    validar_cobertura_evaluacion,
+)
 from pipeline.forecast_inferencia.metrics import evaluando_metricas_por_articulo_modelo
-from pipeline.forecast_inferencia.model_selection import mejor_modelo_por_articulo
-from pipeline.forecast_inferencia.visualization_data import construir_df_forecast_visualizacion
+from pipeline.forecast_inferencia.model_selection import (
+    COLUMNA_BIAS_ABSOLUTO,
+    mejor_modelo_por_articulo,
+)
+from pipeline.forecast_inferencia.visualization_data import (
+    construir_df_forecast_visualizacion,
+    construir_serie_mensual_ganador,
+)
 from pipeline.forecast_inferencia.export_results import (
     agregar_forecast_todos_los_articulos,
     exportar_dataframe_excel,
     exportar_tablas_forecast,
 )
 from pipeline.forecast_inferencia.forecast_charts import guardar_graficos_forecast
-from pipeline.forecast_inferencia.forecast_analysis import resumir_dummy_por_categoria_wape
+from pipeline.forecast_inferencia.forecast_analysis import guardar_reporte_statsforecast_puro
 from pipeline.forecast_inferencia.comparison_models import comparar_statsforecast_lightgbm
 from pipeline.forecast_inferencia.lightgbm.pipeline import ejecutar_pipeline_lightgbm
 from pipeline.forecast_inferencia.lightgbm.models import entrenar_predecir_tres_enfoques
@@ -87,7 +98,7 @@ def incorporar_forecast_lightgbm(
         redondeo_operativo (str o None): "ceil", "round", "none" o None.
 
     PROCESO: verifica que todos los SKU LightGBM usan el mismo enfoque;
-        reentrena solo ese enfoque (y su respaldo A si C lo requiere),
+        reentrena los tres enfoques, conserva el ganador global
         y reemplaza exclusivamente las filas futuras de esos SKU.
     OUTPUT:
         visual (DataFrame): mismas columnas que df_forecast_visual;
@@ -181,13 +192,23 @@ def ejecutar_pipeline_forecast(
     ruta_exportacion=cfg.RUTA_EXPORTACION,
     generar_reportes=True,
     config_lightgbm=None,
-    df_segmentos_lightgbm=None
+    df_segmentos_lightgbm=None,
+    df_coberturas=None,
     ):
         # =================================================
         # 1. Cargar dataframe original
         # =================================================
         ##ruta_excel_matriz = "./Datos/df_matriz_ventas_articulos_forecast.xlsx"
         df = cargar_matriz_ventas(ruta_excel)
+        if df_coberturas is not None:
+            clave = "codigo_articulo"
+            coberturas = df_coberturas[[clave, COLUMNA_COBERTURA]].copy()
+            coberturas[clave] = coberturas[clave].astype("string").str.strip()
+            cobertura_por_articulo = coberturas.set_index(clave, verify_integrity=True)[COLUMNA_COBERTURA]
+            df[COLUMNA_COBERTURA] = df[clave].astype("string").str.strip().map(cobertura_por_articulo)
+            if df[COLUMNA_COBERTURA].isna().any():
+                raise ValueError("Hay artículos de P04 sin cobertura en P02. Verifica que ambos Excel estén actualizados.")
+            mascara_meses_cobertura(df[COLUMNA_COBERTURA], meses_forecast_futuro)
 
         # =================================================
         # 2. Preparar formato forecast y metadata desde df original
@@ -246,36 +267,12 @@ def ejecutar_pipeline_forecast(
         )
 
         # =================================================
-        # 5. MÉTRICAS Y GANADOR STATSFORECAST POR ARTÍCULO
-        #================================================
-        # INPUT: df_eval_long -> unique_id | ds | y | modelo | y_pred.
-        # PROCESO: calcula errores individuales y elige el mejor StatsForecast por SKU.
-        # OUTPUT: df_metricas -> unique_id | modelo | WAPE_ranking |
-        #         bias_total_abs_periodo_evaluacion | RMSE | ... (SKU/modelo)
-        #         df_best_stats -> unique_id | best_model | WAPE_ranking |
-        #         bias_total_abs_periodo_evaluacion | sesgo | ... (una fila/SKU)
-        #         df_best_model -> copia inicial con familia="StatsForecast".
+        # 5. MÉTRICAS DE STATSFORECAST Y CANDIDATO GLOBAL LIGHTGBM
+        # =================================================
+        validar_cobertura_evaluacion(df_eval_long, df_test)
         df_metricas = evaluando_metricas_por_articulo_modelo(df_eval_long)
-        df_best_stats = mejor_modelo_por_articulo(df_metricas)
-        df_best_model = df_best_stats.copy()
-        df_best_model["familia"] = "StatsForecast"
-
-        # =================================================
-        # 5. ELEGIR UN LIGHTGBM GLOBAL EN TEST Y COMPARAR POR SKU
-        # =================================================
-        # INPUT: df_train/df_test -> unique_id | ds | y;
-        #        df_segmentos_lightgbm -> unique_id | segmento_cluster (opcional);
-        #        config_lightgbm -> parámetros y columna_segmento.
-        # PROCESO: evalúa A/B/C y elige UNA metodología global por menor error
-        #          operativo en test; compara sus errores por SKU con StatsForecast.
-        # OUTPUT: resultados_lightgbm -> dict con metricas_test global/articulos/segmentos
-        #         mejor_enfoque_lightgbm_test -> str (A, B o C)
-        #         df_comparacion_modelos -> unique_id | modelo_stats | modelo_lightgbm |
-        #                                  error_stats | error_lightgbm | mejora_abs | mejora_pct | ...
-        #         df_best_model -> unique_id | familia | best_model | WAPE_ranking |
-        #                          bias_total_abs_periodo_evaluacion | ... (una fila/SKU)
-        #         df_inferencia_cluster -> unique_id | ds | y | segmento_cluster
-        #         Sin config_lightgbm: resultados_lightgbm=None; se conserva StatsForecast.
+        metricas_candidatas = [df_metricas.assign(familia_modelo="StatsForecast")]
+        predicciones_candidatas = [df_eval_long]
         resultados_lightgbm = None
         mejor_enfoque_lightgbm_test = None
         df_comparacion_modelos = None
@@ -297,48 +294,58 @@ def ejecutar_pipeline_forecast(
             resultados_lightgbm = ejecutar_pipeline_lightgbm(
                 df_train=df_train_cluster, df_test=df_test, config=config_lightgbm
             )
-            # Elegir el único ganador global de A/B/C con las métricas de TEST.
-            metricas_globales_test = resultados_lightgbm["metricas_test"]["global"]
-            mejor_enfoque_lightgbm_test = metricas_globales_test.sort_values(
-                ["error_horizonte_total", "WAPE", "RMSE", "modelo"],
-                na_position="last",
-            ).iloc[0]["modelo"]
+            mejor_enfoque_lightgbm_test = resultados_lightgbm["mejor_enfoque_test"]
 
-            # Comparar ese MISMO enfoque con StatsForecast, artículo por artículo.
-            df_comparacion_modelos, df_best_model = comparar_statsforecast_lightgbm(
-                df_best_stats=df_best_stats,
-                df_metricas_lightgbm_test=resultados_lightgbm["metricas_test"]["articulos"],
-                mejor_enfoque_lightgbm_test=mejor_enfoque_lightgbm_test,
+            pred_lgbm = resultados_lightgbm["df_eval_test"]
+            pred_lgbm = pred_lgbm.loc[pred_lgbm["modelo"].eq(mejor_enfoque_lightgbm_test)].copy()
+            pred_lgbm["y_pred"] = redondear_predicciones_evaluacion(
+                pred_lgbm["y_pred"].clip(lower=0), redondeo_evaluacion
+            )
+            validar_cobertura_evaluacion(pred_lgbm, df_test)
+            predicciones_candidatas.append(pred_lgbm)
+
+            # Reutilizar las métricas del ganador global cuando no se aplica redondeo.
+            if redondeo_evaluacion in ("ceil", "round"):
+                metricas_lgbm = evaluando_metricas_por_articulo_modelo(pred_lgbm)
+            else:
+                metricas_lgbm = resultados_lightgbm["metricas_test"]["articulos"]
+                metricas_lgbm = metricas_lgbm.loc[
+                    metricas_lgbm["modelo"].eq(mejor_enfoque_lightgbm_test)
+                ]
+            if set(metricas_lgbm["unique_id"]) != set(df_test["unique_id"]):
+                raise ValueError("Faltan métricas del candidato LightGBM para artículos de test.")
+            metricas_candidatas.append(
+                metricas_lgbm.loc[:, df_metricas.columns].assign(familia_modelo="LightGBM")
             )
 
         # =================================================
-        # 6. CLASIFICAR WAPE Y ENRIQUECER METADATA
+        # 6. SELECCIÓN ÚNICA Y TRAZABILIDAD
         # =================================================
-        # INPUT: df_best_model -> unique_id | familia | best_model | WAPE_ranking | ...;
-        #        df_metadata_articulos -> unique_id | atributos estáticos.
-        # PROCESO: clasifica WAPE en intervalos y añade la selección a la metadata.
-        # OUTPUT: df_best_model += WAPE_categoria; df_metadata_articulos += ganador/métricas
-        #         metadata_por_articulo -> dict {unique_id: {atributos + selección}}.
-        # wape = pd.to_numeric(df_best_model["WAPE_ranking"], errors="coerce")
-        # categorias = pd.cut(
-        #     wape.where(np.isfinite(wape)),
-        #     bins=[0, 25, 50, 100, 150, np.inf],
-        #     labels=["0-25% | muy bueno", "25-50% | bueno", "50-100% | regular",
-        #             "100-150% | malo", "150%+ | muy malo"],
-        #     include_lowest=True,
-        # ).astype("string")
-        # df_best_model["WAPE_categoria"] = categorias.mask(
-        #     np.isinf(wape), "Infinito"
-        # ).fillna("Sin dato")
+        df_best_model, df_metricas_consolidadas = mejor_modelo_por_articulo(
+            pd.concat(metricas_candidatas, ignore_index=True), devolver_ranking=True
+        )
+        df_best_model = df_best_model.rename(columns={"familia_modelo": "familia"})
+        df_best_model["error_operativo_test"] = df_best_model[COLUMNA_BIAS_ABSOLUTO]
 
-        # columnas_meta = ["unique_id", "familia", "best_model", "WAPE_ranking",
-        #                 "bias_total_abs_periodo_evaluacion"]
-        # if "sesgo" in df_best_model.columns:
-        #     columnas_meta.append("sesgo")
-        # df_metadata_articulos = df_metadata_articulos.merge(
-        #     df_best_model[columnas_meta], on="unique_id", how="left", validate="one_to_one"
-        # )
-        # metadata_por_articulo = df_metadata_articulos.set_index("unique_id").to_dict("index")
+        # La referencia estadística se lee del mismo ranking para gráficos y forecast base.
+        stats = df_metricas_consolidadas.loc[df_metricas_consolidadas["familia_modelo"].eq("StatsForecast")]
+        df_best_stats = (
+            stats.drop_duplicates("unique_id")[df_metricas.columns]
+            .rename(columns={"modelo": "best_model"}).reset_index(drop=True)
+        )
+        if resultados_lightgbm is not None:
+            candidatos_lgbm = df_metricas_consolidadas.loc[
+                df_metricas_consolidadas["familia_modelo"].eq("LightGBM")
+            ]
+            df_comparacion_modelos = comparar_statsforecast_lightgbm(
+                df_best_stats, candidatos_lgbm, df_best_model
+            )
+            if segmento in metricas_lgbm.columns and segmento not in df_best_model.columns:
+                asignaciones = metricas_lgbm.set_index("unique_id")[segmento]
+                df_best_model[segmento] = df_best_model["unique_id"].map(asignaciones).where(
+                    df_best_model["familia"].eq("LightGBM")
+                )
+            df_best_model = df_best_model.drop(columns="WAPE_ranking")
 
         # =================================================
         # 7. GENERAR FORECAST FUTURO POR FAMILIA
@@ -348,7 +355,7 @@ def ejecutar_pipeline_forecast(
         #        df_best_model -> unique_id | familia | best_model (selección final).
 
         # PROCESO: construye futuro StatsForecast y reemplaza las filas de los SKU
-        #          LightGBM reentrenando solo el ganador global de test.
+        #          LightGBM con las predicciones del ganador global de test.
 
         # OUTPUT: df_forecast_visual -> unique_id | ds | y_pred | periodo | ...;
         #         info_visual -> metadatos de visualización;
@@ -358,7 +365,7 @@ def ejecutar_pipeline_forecast(
             df_best_model=df_best_stats[["unique_id", "best_model"]],
             meses_evaluacion=meses_evaluacion,
             meses_forecast_futuro=meses_forecast_futuro,
-            freq="ME", redondeo=redondeo_operativo,
+            freq="ME", redondeo=redondeo_operativo, ventana_dummy=ventana_dummy,
         )
 
         modelos_lightgbm_futuro = None
@@ -377,7 +384,7 @@ def ejecutar_pipeline_forecast(
         # 8. INTEGRAR PRONÓSTICOS EN LA MATRIZ ORIGINAL
         # =================================================
         # INPUT: df (Excel original), df_best_model -> unique_id | familia | best_model |
-        #        WAPE_ranking | WAPE_categoria; df_forecast_visual -> unique_id | ds |
+        #        df_forecast_visual -> unique_id | ds |
         #        y_pred | periodo.
         # PROCESO: incorpora ganadores a la matriz y convierte el forecast futuro a ancho.
         # OUTPUT: df_base_resultado -> matriz original + familia/ganador/WAPE;
@@ -388,13 +395,19 @@ def ejecutar_pipeline_forecast(
             df_best_model[["unique_id", "familia", "best_model"]].rename(columns={"unique_id": "codigo_articulo"}),
             on="codigo_articulo", how="left", validate="one_to_one",
         )
-        df_resultado_final, df_forecast_wide, columnas_forecast = agregar_forecast_todos_los_articulos(
+        df_resultado_final, df_forecast_wide, columnas_forecast, df_forecast_completo = agregar_forecast_todos_los_articulos(
             df=df_base_resultado, df_forecast=df_forecast_visual,
             columna_codigo_df="codigo_articulo", columna_id_forecast="unique_id",
             columna_fecha="ds", columna_prediccion="y_pred",
             columna_periodo="periodo", valor_periodo_forecast="Forecast futuro",
             redondeo=redondeo_operativo,
+            devolver_forecast_completo=True,
         )
+        if generar_reportes:
+            df_serie_mensual_ganador = construir_serie_mensual_ganador(
+                df_train, df_test, pd.concat(predicciones_candidatas, ignore_index=True),
+                df_best_model, df_forecast_wide, columnas_forecast,
+            )
 
         # =================================================
         # 9. EXPORTAR Y DEVOLVER RESULTADOS
@@ -427,6 +440,7 @@ def ejecutar_pipeline_forecast(
             "df_eval_long": df_eval_long,
             "df_eval_wide": df_eval_wide,
             "df_metricas": df_metricas,
+            "df_metricas_consolidadas": df_metricas_consolidadas,
             "df_best_model_statsforecast": df_best_stats,
             "resultados_lightgbm": resultados_lightgbm,
             "mejor_enfoque_lightgbm_test": mejor_enfoque_lightgbm_test,
@@ -438,6 +452,7 @@ def ejecutar_pipeline_forecast(
             "metadata_por_articulo": metadata_por_articulo,
             "df_forecast_visual": df_forecast_visual,
             "df_forecast_wide": df_forecast_wide,
+            "df_forecast_completo": df_forecast_completo,
             "df_resultado_final": df_resultado_final,
             "columnas_modelos_evaluar": columnas_modelos_evaluar,
             "columnas_forecast": columnas_forecast,
@@ -449,7 +464,9 @@ def ejecutar_pipeline_forecast(
             #"df_dummy_por_categoria_wape": resumir_dummy_por_categoria_wape(df_best_model),
         }
         if generar_reportes:
+            resultados["df_serie_mensual_ganador"] = df_serie_mensual_ganador
             exportar_tablas_forecast(resultados)
+            guardar_reporte_statsforecast_puro(df_best_stats)
             guardar_graficos_forecast(resultados)
         return resultados
 

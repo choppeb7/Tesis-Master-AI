@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import numpy as np
 import pandas as pd
+from ..data_preparation.manufacturer_params import COLUMNA_COBERTURA, mascara_meses_cobertura
 
 from datetime import datetime, date
 from openpyxl import Workbook
@@ -36,7 +37,7 @@ COLUMNAS_VISIBLES = [
     ("descripcion_completa", "Descripción del artículo", "IDENTIFICACIÓN"),
     ("numero_catalogo_fabricante", "Número de catálogo de fabricante", "IDENTIFICACIÓN"),
     ("unidad_medida_inventario", "Unidad de medida de ventas", "IDENTIFICACIÓN"),
-    ("costo_promedio", "Costo promedio del artículo", "IDENTIFICACIÓN"),
+    ("costo_promedio_articulo", "Costo promedio del artículo", "IDENTIFICACIÓN"),
     ("codigo_bodega", "Almacén predeterminado", "IDENTIFICACIÓN"),
     ("descripcion_idioma_extranjero", "Descripción en idioma extranjero", "IDENTIFICACIÓN"),
     ("grupo_articulo", "Grupo de artículos", "IDENTIFICACIÓN"),
@@ -75,6 +76,7 @@ COLUMNAS_VISIBLES.extend([
     ("stock_disponible_proyectado", "Stock disponible proyectado", "INVENTARIO"),
     ("stock_maximo", "Stock máximo", "INVENTARIO"),
     ("stock_en_mano", "Stock", "INVENTARIO"),
+    ("monto_inventario", "Monto de inventario", "INVENTARIO"),
     ("stock_comprometido", "Stock comprometido", "INVENTARIO"),
     ("stock_en_pedido_transito", "Stock solicitado", "INVENTARIO"),
 
@@ -85,6 +87,7 @@ COLUMNAS_VISIBLES.extend([
     ("tipo_abastecimiento", "perfil de demanda", "CLASIFICACIÓN"),
     ("segmento_forecast", "metodología de reabastecimiento", "CLASIFICACIÓN"),
     ("aplica_forecast_automatico", "aplica_forecast_automatico", "CLASIFICACIÓN"),
+    (COLUMNA_COBERTURA, COLUMNA_COBERTURA, "FORECAST"),
     ("__FORECAST__", "", "FORECAST"),
     ("demanda_proyectada", "demanda_proyectada", "FORECAST"),
     ("cantidad_sugerida_pedir", "compra_sugerida", "PEDIDO"),
@@ -93,10 +96,9 @@ COLUMNAS_VISIBLES.extend([
     ("deficit_punto_reorden", "prioridad_reorden", "VENTAS")
 ])
 
-# Campos solicitados que no figuran en las 106 columnas P01/P02 proporcionadas.
-# Solo se dejan vacíos cuando verdaderamente no están disponibles.
+# Campos que pueden faltar, incluidos los metadatos OITM en extracciones anteriores.
 CAMPOS_OPCIONALES = {
-    "numero_catalogo_fabricante", "descripcion_idioma_extranjero",
+    "numero_catalogo_fabricante", "descripcion_idioma_extranjero", "costo_promedio_articulo",
     "proveedor_predeterminado", "venta_diciembre_2023",
     "venta_total_2023", "total_general",
 }
@@ -156,6 +158,7 @@ ANCHOS_PX = {
     "Total_General": 120,
     "Consumo_promedio": 93,
     "Stock": 80,
+    "Monto de inventario": 125,
     "Stock máximo": 90,
     "Meses hasta reorden": 110,
     "Clasificación de reorden": 110,
@@ -232,14 +235,16 @@ def consolidar_datos_compras(df_segmentado, resultados_05):
     faltantes_05 = [c for c in [*columnas_05, *meses_forecast] if c not in forecast]
     if faltantes_05 or not meses_forecast:
         raise ValueError(f"Pipeline 05 incompleto: {faltantes_05 or 'faltan meses forecast'}")
-    if "aplica_forecast_automatico" not in base:
-        raise ValueError("Pipeline 02: falta aplica_forecast_automatico.")
+    if faltantes_base := {"aplica_forecast_automatico", COLUMNA_COBERTURA} - set(base.columns):
+        raise ValueError(f"Pipeline 02: faltan columnas {sorted(faltantes_base)}.")
 
     # 3. LEFT MERGE: conservar todos los artículos del P02.
     # Evitar sufijos _x/_y y utilizar siempre campos de pronóstico del P05.
     base = base.drop(columns=[c for c in [*columnas_05, *meses_forecast] if c in base], errors="ignore")
-    datos_05 = forecast[[clave, *columnas_05, *meses_forecast]].rename(
-        columns={"compra_sugerida": "pedido_p05"}
+    if COLUMNA_COBERTURA not in forecast:
+        raise ValueError("Pipeline 05 sin horizonte por artículo. Regenera la inferencia antes de exportar Compras.")
+    datos_05 = forecast[[clave, COLUMNA_COBERTURA, *columnas_05, *meses_forecast]].rename(
+        columns={"compra_sugerida": "pedido_p05", COLUMNA_COBERTURA: "cobertura_p05"}
     )
     tabla = base.merge(datos_05, on=clave, how="left", validate="one_to_one", indicator=True)
 
@@ -251,17 +256,32 @@ def consolidar_datos_compras(df_segmentado, resultados_05):
     if faltan.any():
         print(f"AVISO: {faltan.sum()} artículos elegibles (aplica forecast automático) no llegaron del P05; pedido 0.")
 
-    # 4. Usar compra_sugerida calculada por P05 SIN recalcular inventario.Chequeando la presencia de valores ausentes (NaN) y negativos.
-    for c in [*meses_forecast, "demanda_proyectada", "pedido_p05"]:
-        tabla[c] = pd.to_numeric(tabla[c], errors="coerce")
-        if tabla.loc[recibido, c].isna().any():
-            raise ValueError(f"P05 tiene valores ausentes/no numéricos en {c}.")
-    if (tabla.loc[recibido, [*meses_forecast, "demanda_proyectada", "pedido_p05"]] < 0).any().any():
-        raise ValueError("P05 contiene forecast/pedido negativo.")
+    # Los meses fuera de cobertura se exportan vacíos. El pedido viene de P05.
+    columnas_numericas = [*meses_forecast, "demanda_proyectada", "pedido_p05"]
+    tabla[columnas_numericas] = tabla[columnas_numericas].apply(pd.to_numeric, errors="raise")
+    evaluados = tabla.loc[recibido]
+    cobertura_p02 = pd.to_numeric(evaluados[COLUMNA_COBERTURA], errors="coerce")
+    cobertura_p05 = pd.to_numeric(evaluados["cobertura_p05"], errors="coerce")
+    if not cobertura_p02.eq(cobertura_p05).all():
+        raise ValueError("Las coberturas de P02 y P05 no coinciden. Regenera la inferencia.")
+    meses_cubiertos = mascara_meses_cobertura(cobertura_p02, len(meses_forecast))
+    predicciones = evaluados[meses_forecast]
+    if not np.array_equal(predicciones.notna().to_numpy(), meses_cubiertos):
+        raise ValueError("P05 tiene meses ausentes dentro de la cobertura o valores fuera de ella.")
+    totales = evaluados[["demanda_proyectada", "pedido_p05"]]
+    if totales.isna().any().any() or not np.isfinite(totales.to_numpy(dtype=float)).all():
+        raise ValueError("P05 tiene demanda proyectada o pedido ausente/no finito.")
+    if evaluados[columnas_numericas].lt(0).any().any() or not np.allclose(
+        predicciones.sum(axis=1), totales["demanda_proyectada"]
+    ):
+        raise ValueError("P05 contiene valores negativos o demanda proyectada inconsistente con la cobertura.")
 
     tabla["cantidad_sugerida_pedir"] = tabla["pedido_p05"].fillna(0)
     tabla.loc[~elegible, "cantidad_sugerida_pedir"] = 0
-    tabla = tabla.drop(columns=["pedido_p05", "_merge"])
+    tabla = tabla.drop(columns=["pedido_p05", "cobertura_p05", "_merge"])
+
+    objetivo_historico = tabla["venta_promedio_mensual_24m"] * tabla[COLUMNA_COBERTURA]
+    tabla["stock_maximo"] = objetivo_historico.where(~elegible, tabla["demanda_proyectada"])
 
     alcance = tabla["clasificacion_alcance_inventario_24m"]
     tipo = tabla["tipo_abastecimiento"]
@@ -278,7 +298,8 @@ def consolidar_datos_compras(df_segmentado, resultados_05):
             tabla["venta_promedio_mensual_24m"].eq(0),#3
             stock_regular & disponible.le(0),#4
             stock_regular & disponible.le(punto_reorden),#5
-            stock_regular & disponible.gt(punto_reorden) & meses_hasta_reorden.gt(0) & meses_hasta_reorden.le(tabla["meses_objetivo_cobertura"]),# Por encima del stock mínimo pero aún no llega al stock objetivo de cobertura. Se deja para revisión manual.
+            stock_regular & disponible.gt(punto_reorden) & disponible.lt(tabla["stock_maximo"])
+            & meses_hasta_reorden.gt(0) & meses_hasta_reorden.le(tabla[COLUMNA_COBERTURA]),#6
             stock_regular & disponible.gt(tabla["stock_maximo"]),#7
             tipo.eq("stock_puntual"),
             tipo.eq("articulo_proyecto"),
@@ -475,7 +496,10 @@ def exportar_excel_compras(df_compras, grupos, ruta_salida):
 
             if nombre == "Ultima fecha de compra":
                 celda.number_format = "dd/mm/yyyy"
-            elif nombre in {"Costo promedio del artículo", "Ultimo precio compra", "Consumo_promedio"}:
+            elif nombre in {
+                "Costo promedio del artículo", "Ultimo precio compra", "Consumo_promedio",
+                "Monto de inventario",
+            }:
                 celda.number_format = "#,##0.00"
             elif grupos[nombre] in {"VENTAS", "FORECAST", "INVENTARIO", "PEDIDO"}:
                 # Entero: 5,082 | Con fracción: 5,082.50 (sin punto colgante).
