@@ -18,11 +18,23 @@ from pipeline.data_preparation.manufacturer_params import (
     obtener_fabricantes_considerados,
     construir_condicion_fabricantes_sql
 )
-from pipeline.data_preparation.sap_queries import construir_query_oitm_ventas
+from pipeline.data_preparation.sap_queries import (
+    construir_query_movimientos_forecast,
+    construir_query_oitm_ventas,
+)
 from pipeline.data_preparation.extraction import (
+    extraer_dataframe_sql,
     extraer_oitm_ventas,
     validar_dataframe_extraido,
     mostrar_resumen_dataframe
+)
+from pipeline.forecast_eda.eda_matrix_preparation import (
+    extraer_fecha_desde_columna_venta,
+    obtener_columnas_ultimos_meses,
+)
+from pipeline.forecast_eda.ventas_forecast import (
+    ARCHIVO_VENTAS_FORECAST,
+    construir_ventas_para_forecast,
 )
 from pipeline.data_preparation.commercial_rules import (
     aplicar_reglas_comerciales,
@@ -90,7 +102,7 @@ def ejecutar_preparacion_datos(
     directorio_output=None,
     nombre_archivo_salida="df_OITM_Ventas_preparado.xlsx",
     fecha_fin=None,
-    fecha_inicio_visual="2024-01-01",
+    fecha_inicio_visual=None,
     meses_historico=24,
     bodegas_consideradas=None,
     listas_precio=None,
@@ -140,9 +152,6 @@ def ejecutar_preparacion_datos(
     # 2. Parámetros por defecto
     # ============================================================
 
-    if bodegas_consideradas is None:
-        bodegas_consideradas = ["11", "14"]
-
     if listas_precio is None:
         listas_precio = [11, 12, 13, 14]
 
@@ -185,7 +194,9 @@ def ejecutar_preparacion_datos(
     )
 
     condiciones_fabricantes, params_fabricantes = construir_condicion_fabricantes_sql(
-        fabricantes_considerados=fabricantes_considerados
+        fabricantes_considerados=fabricantes_considerados,
+        columna_sql="LTRIM(RTRIM(TM.FirmName))",
+        usar_like=False,
     )
 
     print("Fabricantes considerados:", len(fabricantes_considerados))
@@ -284,13 +295,30 @@ def ejecutar_preparacion_datos(
     if exportar_excel:
         print("\nExportando resultado final...")
 
+        columnas_venta = obtener_columnas_ultimos_meses(df_final)
+        fecha_inicio = extraer_fecha_desde_columna_venta(columnas_venta[0]).date()
+        movimientos = extraer_dataframe_sql(
+            engine,
+            construir_query_movimientos_forecast(),
+            params={"inicio": fecha_inicio, "fin_exclusivo": config_fechas.fecha_fin_exclusiva},
+            nombre_dataframe="movimientos de ventas para forecast",
+        )
+        ventas_forecast = construir_ventas_para_forecast(
+            movimientos, df_final, columnas_venta,
+            config_fechas.fecha_fin_exclusiva,
+        )
         df_final.to_excel(
             ruta_salida,
             index=False
         )
+        ruta_ventas_forecast = ruta_salida.with_name(ARCHIVO_VENTAS_FORECAST)
+        ruta_temporal = ruta_ventas_forecast.with_suffix(".tmp")
+        ventas_forecast.to_csv(ruta_temporal)
+        ruta_temporal.replace(ruta_ventas_forecast)
 
         print("Archivo exportado correctamente ✅")
         print("Ruta salida:", ruta_salida)
+        print("Serie de forecast:", ruta_ventas_forecast)
 
     print("\n" + "=" * 100)
     print("PIPELINE DATA PREPARATION FINALIZADO ✅")
@@ -370,9 +398,7 @@ def main():
 
     df_final = ejecutar_preparacion_datos(
         fecha_fin=None,
-        fecha_inicio_visual="2024-01-01",
         meses_historico=24,
-        bodegas_consideradas=["11", "14"],
         listas_precio=[11, 12, 13, 14],
         incluir_solo_stock_positivo=True,
         #margen_bruto_objetivo=0.30,

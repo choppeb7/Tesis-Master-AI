@@ -12,6 +12,7 @@ from ..data_preparation.manufacturer_params import (
     interpretar_fabricante_stock,
 )
 from ..forecast_eda.eda_config import RUTA_INPUT_FORECAST_FILTER
+from ..forecast_eda.ventas_forecast import COLUMNA_DIFERENCIA_NOTA
 from ..forecast_inferencia import forecast_config as cfg
 from ..forecast_inferencia.export_results import calcular_demanda_y_compra
 from .consolidar_reporte_compras import consolidar_datos_compras, exportar_excel_compras
@@ -53,8 +54,11 @@ def calcular_reporte_cobertura(parametros):
         raise ValueError("El archivo de pronósticos completos no cubre los ocho meses. Regenera el Pipeline 05.")
 
     clave = "codigo_articulo"
-    columnas_modelo = [clave, "segmento_cluster", "familia", "best_model"]
-    ganadores = pd.read_excel(cfg.RUTA_EXPORTACION, usecols=columnas_modelo, dtype={clave: "string"})
+    columnas_modelo = {clave, "segmento_cluster", "familia", "best_model", COLUMNA_DIFERENCIA_NOTA}
+    ganadores = pd.read_excel(
+        cfg.RUTA_EXPORTACION, usecols=lambda columna: columna in columnas_modelo,
+        dtype={clave: "string"},
+    )
     base = pd.read_excel(RUTA_INPUT_FORECAST_FILTER, dtype={clave: "string"})
     if set(completo["unique_id"]) != set(ganadores[clave]) or not set(ganadores[clave]).issubset(base[clave]):
         raise ValueError("El catálogo, los modelos ganadores y el forecast completo son de corridas distintas.")

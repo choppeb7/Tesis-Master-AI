@@ -2,6 +2,8 @@ from datetime import date, timedelta
 import unicodedata
 
 
+BODEGAS_INVENTARIO = ("11", "14", "15")
+
 MESES_ES = {
     1: "Enero",
     2: "Febrero",
@@ -134,13 +136,14 @@ def construir_columnas_ventas_sql(config_fechas):
             if fecha_fin_mes_exclusiva > fecha_fin_exclusiva:
                 fecha_fin_mes_exclusiva = fecha_fin_exclusiva
 
+            fecha_inicio_venta_mes = max(fecha_inicio_mes, fecha_inicio_visual)
             nombre_mes = normalizar_texto_sql(MESES_ES[mes])
             nombre_columna = f"venta_{nombre_mes}_{anio}"
 
             columna_sql = f"""
         SUM(
             CASE
-                WHEN DocDate >= '{fecha_inicio_mes.strftime("%Y-%m-%d")}'
+                WHEN DocDate >= '{fecha_inicio_venta_mes.strftime("%Y-%m-%d")}'
                  AND DocDate <  '{fecha_fin_mes_exclusiva.strftime("%Y-%m-%d")}'
                 THEN CantidadNeta
                 ELSE 0
@@ -247,11 +250,11 @@ def construir_condicion_bodegas_sql(
     """
     Construye condición dinámica para bodegas.
 
-    Por defecto usa bodegas 11 y 14, que son las usadas en el notebook.
+    Por defecto usa las bodegas configuradas en BODEGAS_INVENTARIO.
     """
 
     if bodegas_consideradas is None:
-        bodegas_consideradas = ["11", "14"]
+        bodegas_consideradas = BODEGAS_INVENTARIO
 
     return construir_condicion_in_sql(
         columna_sql=columna_sql,
@@ -349,7 +352,13 @@ def construir_query_oitm_ventas(
     # 2. Fechas principales
     # ============================================================
 
-    fecha_inicio_visual_sql = config_fechas.fecha_inicio_visual_sql
+    fecha_inicio_ventas_compras_sql = config_fechas.fecha_inicio_ventas_compras.isoformat()
+    fecha_inicio_ventas_base_sql = min(
+        config_fechas.fecha_inicio_visual, config_fechas.fecha_inicio_ventas_compras,
+    ).isoformat()
+    fecha_inicio_metricas_ventas_sql = max(
+        config_fechas.fecha_inicio_visual, config_fechas.fecha_inicio_historico,
+    ).isoformat()
     fecha_inicio_historico_sql = config_fechas.fecha_inicio_historico_sql
     fecha_fin_exclusiva_sql = obtener_fecha_fin_exclusiva_sql(config_fechas)
     periodo_meses_historico = config_fechas.periodo_meses_historico
@@ -443,7 +452,7 @@ def construir_query_oitm_ventas(
         ON H.SlpCode = S.SlpCode
     WHERE
         H.CANCELED = 'N'
-        AND H.DocDate >= '{fecha_inicio_visual_sql}'
+        AND H.DocDate >= '{fecha_inicio_ventas_base_sql}'
         AND H.DocDate < '{fecha_fin_exclusiva_sql}'
 
     UNION ALL
@@ -471,7 +480,7 @@ def construir_query_oitm_ventas(
         ON H.SlpCode = S.SlpCode
     WHERE
         H.CANCELED = 'N'
-        AND H.DocDate >= '{fecha_inicio_visual_sql}'
+        AND H.DocDate >= '{fecha_inicio_ventas_base_sql}'
         AND H.DocDate < '{fecha_fin_exclusiva_sql}'
 ),
 
@@ -490,7 +499,16 @@ MetricasVentasArticulo AS (
 
         SUM(
             CASE
-                WHEN DocDate >= '{fecha_inicio_historico_sql}'
+                WHEN DocDate >= '{fecha_inicio_ventas_compras_sql}'
+                 AND DocDate < '{fecha_fin_exclusiva_sql}'
+                THEN CantidadNeta
+                ELSE 0
+            END
+        ) AS [ventas_netas_36m],
+
+        SUM(
+            CASE
+                WHEN DocDate >= '{fecha_inicio_metricas_ventas_sql}'
                  AND DocDate < '{fecha_fin_exclusiva_sql}'
                 THEN CantidadNeta
                 ELSE 0
@@ -499,7 +517,7 @@ MetricasVentasArticulo AS (
 
         SUM(
             CASE
-                WHEN DocDate >= '{fecha_inicio_historico_sql}'
+                WHEN DocDate >= '{fecha_inicio_metricas_ventas_sql}'
                  AND DocDate < '{fecha_fin_exclusiva_sql}'
                 THEN CantidadNeta
                 ELSE 0
@@ -508,20 +526,20 @@ MetricasVentasArticulo AS (
 
         COUNT(DISTINCT CASE
             WHEN TipoDocumento = 'Factura venta'
-             AND DocDate >= '{fecha_inicio_historico_sql}'
+             AND DocDate >= '{fecha_inicio_metricas_ventas_sql}'
              AND DocDate < '{fecha_fin_exclusiva_sql}'
             THEN DocumentoUnico
         END)
         -
         COUNT(DISTINCT CASE
             WHEN TipoDocumento = 'Nota crédito venta'
-             AND DocDate >= '{fecha_inicio_historico_sql}'
+             AND DocDate >= '{fecha_inicio_metricas_ventas_sql}'
              AND DocDate < '{fecha_fin_exclusiva_sql}'
             THEN DocumentoUnico
         END) AS [conteo_facturas_24m],
 
         COUNT(DISTINCT CASE
-            WHEN DocDate >= '{fecha_inicio_historico_sql}'
+            WHEN DocDate >= '{fecha_inicio_metricas_ventas_sql}'
              AND DocDate < '{fecha_fin_exclusiva_sql}'
             THEN CardCode
         END) AS [cantidad_clientes_24m],
@@ -529,14 +547,14 @@ MetricasVentasArticulo AS (
         CAST(
             COUNT(DISTINCT CASE
                 WHEN TipoDocumento = 'Factura venta'
-                 AND DocDate >= '{fecha_inicio_historico_sql}'
+                 AND DocDate >= '{fecha_inicio_metricas_ventas_sql}'
                  AND DocDate < '{fecha_fin_exclusiva_sql}'
                 THEN DocumentoUnico
             END)
             -
             COUNT(DISTINCT CASE
                 WHEN TipoDocumento = 'Nota crédito venta'
-                 AND DocDate >= '{fecha_inicio_historico_sql}'
+                 AND DocDate >= '{fecha_inicio_metricas_ventas_sql}'
                  AND DocDate < '{fecha_fin_exclusiva_sql}'
                 THEN DocumentoUnico
             END)
@@ -723,6 +741,7 @@ WHERE
     AND T0.InvntItem = 'Y'
     AND T0.validFor = 'Y'
     AND T0.frozenFor = 'N'
+    AND ISNULL(MVA.[ventas_netas_36m], 0) > 0
     AND TM.FirmName IS NOT NULL
     AND LTRIM(RTRIM(TM.FirmName)) <> ''
     AND (
@@ -747,6 +766,55 @@ ORDER BY
     params_query.update(params_listas_precio)
 
     return query_oitm_ventas, params_query
+
+def construir_query_movimientos_forecast():
+    """Extrae ventas y créditos en unidades con sus fechas de imputación y disponibilidad."""
+    return """
+    SELECT
+        L.ItemCode AS codigo_articulo,
+        H.DocDate AS fecha_imputacion,
+        CASE WHEN H.CreateDate > H.DocDate THEN H.CreateDate ELSE H.DocDate END AS fecha_disponible,
+        L.Quantity AS cantidad_neta,
+        H.DocDate AS fecha_documento,
+        0 AS es_nota_credito,
+        1 AS afecta_forecast
+    FROM OINV H
+    INNER JOIN INV1 L ON L.DocEntry = H.DocEntry
+    WHERE H.CANCELED = 'N'
+        AND H.DocDate >= :inicio
+        AND H.DocDate < :fin_exclusivo
+
+    UNION ALL
+
+    SELECT
+        L.ItemCode AS codigo_articulo,
+        COALESCE(F.DocDate, H.DocDate) AS fecha_imputacion,
+        CASE WHEN H.CreateDate > H.DocDate THEN H.CreateDate ELSE H.DocDate END AS fecha_disponible,
+        -L.Quantity AS cantidad_neta,
+        H.DocDate AS fecha_documento,
+        1 AS es_nota_credito,
+        CASE WHEN COALESCE(L.NoInvtryMv, 'N') = 'N'
+            AND COALESCE(F.DocDate, H.DocDate) >= :inicio
+            AND COALESCE(F.DocDate, H.DocDate) < :fin_exclusivo
+            THEN 1 ELSE 0 END AS afecta_forecast
+    FROM ORIN H
+    INNER JOIN RIN1 L ON L.DocEntry = H.DocEntry
+    LEFT JOIN INV1 FL
+        ON L.BaseType = 13
+        AND L.BaseEntry = FL.DocEntry
+        AND L.BaseLine = FL.LineNum
+        AND L.ItemCode = FL.ItemCode
+        AND L.NumPerMsr = FL.NumPerMsr
+    LEFT JOIN OINV F ON F.DocEntry = FL.DocEntry AND F.CANCELED = 'N'
+    WHERE H.CANCELED = 'N'
+        AND H.DocDate < :fin_exclusivo
+        AND (H.DocDate >= :inicio OR (
+            COALESCE(L.NoInvtryMv, 'N') = 'N'
+            AND COALESCE(F.DocDate, H.DocDate) >= :inicio
+            AND COALESCE(F.DocDate, H.DocDate) < :fin_exclusivo
+        ))
+    """
+
 
 def main():
     """
@@ -780,9 +848,7 @@ def main():
         config_fechas=config_fechas
     )
 
-    condicion_bodegas, params_bodegas = construir_condicion_bodegas_sql(
-        bodegas_consideradas=["11", "14"]
-    )
+    condicion_bodegas, params_bodegas = construir_condicion_bodegas_sql()
 
     condicion_listas, params_listas = construir_condicion_listas_precio_sql(
         listas_precio=[11, 12, 13, 14]

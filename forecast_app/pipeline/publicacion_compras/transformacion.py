@@ -102,8 +102,9 @@ def leer_resumen(ruta_reporte):
             for nombre in encabezados
             if isinstance(nombre, str)
             and re.fullmatch(r"Total_[0-9]{4}", nombre)
-            and int(nombre[-4:]) >= 2024
         })
+        if not columnas_anuales:
+            raise ValueError("Faltan los totales anuales de ventas del reporte de Compras.")
 
         # Definir las columnas que utilizaremos del Excel.
         columnas = [
@@ -112,17 +113,10 @@ def leer_resumen(ruta_reporte):
             *CAMPOS_RESULTADOS,
         ]
 
-        # Las columnas de ventas 2024–2026 son obligatorias.
-        obligatorias = set(columnas) | {
-            "Total_2024",
-            "Total_2025",
-            "Total_2026",
-        }
-
         # Verificar que cada encabezado aparezca exactamente una vez.
         invalidas = sorted(
             nombre
-            for nombre in obligatorias
+            for nombre in set(columnas)
             if encabezados.count(nombre) != 1
         )
 

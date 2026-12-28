@@ -28,6 +28,7 @@ for ruta in (PROJECT_ROOT, PROJECT_ROOT / "forecast_app"):
     if str(ruta) not in sys.path:
         sys.path.insert(0, str(ruta))
 
+from pipeline.data_preparation.inventory_rules import SIN_STOCK_FISICO
 from pipeline.data_preparation.manufacturer_params import (
     COLUMNA_COBERTURA,
     RUTA_FABRICANTES,
@@ -35,12 +36,14 @@ from pipeline.data_preparation.manufacturer_params import (
     obtener_fabricantes_considerados,
     validar_excel_fabricantes,
 )
+from pipeline.forecast_eda.ventas_forecast import COLUMNA_DIFERENCIA_NOTA, ETIQUETA_DIFERENCIA_NOTA
 from pipeline.forecast_inferencia.forecast_config import NOMBRE_MODELO_DUMMY, TABLES_DIR, VENTANA_DUMMY
 from pipeline.forecast_inferencia.metrics import calcular_metricas
 from pipeline.forecast_inferencia.model_selection import COLUMNA_BIAS_ABSOLUTO
 from pipeline.reporte_compras.consolidar_reporte_compras import (
-    COLUMNAS_VISIBLES,
+    MESES,
     exportar_excel_compras,
+    grupos_columnas_compras,
 )
 from pipeline.reporte_compras.recalcular_cobertura import (
     RUTAS_BASE_COBERTURA,
@@ -116,6 +119,7 @@ COLUMNAS_FICHA_ARTICULO = {
     PERFIL: "Perfil de demanda",
     SEGMENTO: "Metodología de reabastecimiento",
     "best_model": "Modelo ganador",
+    ETIQUETA_DIFERENCIA_NOTA: ETIQUETA_DIFERENCIA_NOTA,
     "venta promedio mensual 24m": "Venta promedio mensual (24 meses)",
     "Stock": "Stock en mano",
     "Stock disponible proyectado": "Stock disponible proyectado",
@@ -123,6 +127,7 @@ COLUMNAS_FICHA_ARTICULO = {
     COLUMNA_COBERTURA: "Meses objetivo de cobertura",
     "Stock máximo": "Stock máximo",
     "calculo_stock_maximo": "Cálculo del stock máximo",
+    ALCANCE: "Clasificación de alcance",
     "alcance de inventario en meses": "Alcance de inventario (meses)",
     "demanda_proyectada": "Demanda proyectada",
     "compra_sugerida": "Compra sugerida",
@@ -152,10 +157,15 @@ def leer_excel(contenido):
 
 @st.cache_data(show_spinner=False, max_entries=2)
 def leer_serie_mensual(contenido):
-    return pd.read_excel(
+    requeridas = {"unique_id", "ds", "periodo", "y_real", "y_pred", "best_model"}
+    columnas = requeridas | {COLUMNA_DIFERENCIA_NOTA}
+    serie = pd.read_excel(
         BytesIO(contenido), dtype={"unique_id": "string"}, parse_dates=["ds"],
-        usecols=["unique_id", "ds", "periodo", "y_real", "y_pred", "best_model"],
+        usecols=lambda columna: columna in columnas,
     )
+    if faltantes := requeridas - set(serie):
+        raise ValueError(f"Faltan columnas en la serie mensual: {sorted(faltantes)}")
+    return serie
 
 
 @st.cache_data(show_spinner=False, max_entries=2)
@@ -435,6 +445,48 @@ def mostrar_ranking_articulo(codigo, modelo):
         st.caption("Orden oficial del Pipeline 05. El error acumulado decide primero y WAPE resuelve el primer empate. De LightGBM participa el enfoque ganador global.")
 
 
+def mostrar_diferencias_notas_credito(serie, articulo):
+    indicador = articulo.get(ETIQUETA_DIFERENCIA_NOTA)
+    if pd.isna(indicador) or not indicador or COLUMNA_DIFERENCIA_NOTA not in serie:
+        return
+
+    meses_marcados = serie[COLUMNA_DIFERENCIA_NOTA].eq(True)
+    tabla = serie.loc[
+        meses_marcados & serie["periodo"].isin(["Entrenamiento", "Test"]),
+        ["ds", "periodo", "y_real"],
+    ].sort_values("ds").copy()
+    tabla["Venta neta de Compras"] = pd.to_numeric(
+        tabla["ds"].map(lambda fecha: articulo.get(f"{MESES[fecha.month - 1][1]}_{fecha.year}")),
+        errors="coerce",
+    )
+    tabla = tabla.dropna(subset=["Venta neta de Compras", "y_real"])
+    tabla["Diferencia"] = tabla["y_real"] - tabla["Venta neta de Compras"]
+    tabla = tabla.loc[tabla["Diferencia"].abs().gt(1e-9)].copy()
+    if tabla.empty:
+        return
+
+    tabla["Mes"] = tabla["ds"].dt.strftime("%Y-%m")
+    tabla = tabla.rename(columns={"periodo": "Período", "y_real": "Venta real del modelo"})
+    with st.expander("Diferencias por nota de crédito"):
+        fig = go.Figure()
+        for columna, color in (
+            ("Venta neta de Compras", "#F59A53"),
+            ("Venta real del modelo", COLOR_REAL_TEST),
+        ):
+            fig.add_bar(x=tabla["Mes"], y=tabla[columna], name=columna, marker_color=color)
+        fig.update_layout(barmode="group", yaxis_title="Unidades", xaxis_type="category")
+        st.plotly_chart(fig, width="stretch")
+        st.dataframe(
+            tabla[["Mes", "Período", "Venta neta de Compras", "Venta real del modelo", "Diferencia"]],
+            hide_index=True, width="stretch",
+            column_config={
+                "Diferencia": st.column_config.NumberColumn(
+                    format="%+.2f", help="Venta real del modelo menos venta neta de Compras.",
+                ),
+            },
+        )
+
+
 def mostrar_desempeno_articulo(serie, codigo, articulo):
     st.badge(f"Modelo ganador · {serie['best_model'].iloc[0]}", color="blue")
     comparacion_error = None
@@ -460,6 +512,7 @@ def mostrar_desempeno_articulo(serie, codigo, articulo):
         })
         serie_visible = pd.concat([serie_visible, futuro], ignore_index=True)
     st.plotly_chart(graficar_serie_articulo(serie_visible, codigo, promedio_train), use_container_width=True)
+    mostrar_diferencias_notas_credito(serie, articulo)
     if promedio_train is None:
         st.warning("No se pudo comparar el horizonte con el promedio histórico. Verifica los Excel de la corrida del Pipeline 05.")
     else:
@@ -505,6 +558,9 @@ def mostrar_analisis_articulo(datos):
     ficha["Código de artículo"] = codigo
     ficha[SEGMENTO] = metodologia
     ficha["best_model"] = modelo
+    diferencia_por_nota = articulo.get(ETIQUETA_DIFERENCIA_NOTA)
+    if pd.notna(diferencia_por_nota):
+        ficha[ETIQUETA_DIFERENCIA_NOTA] = "Sí" if diferencia_por_nota else "No"
     cobertura = articulo.get(COLUMNA_COBERTURA)
     if segmento == "por_forecast_automatico":
         calculo_maximo = "Demanda proyectada para la cobertura objetivo"
@@ -617,9 +673,7 @@ def mascara_filtros_exportacion(valores, filtros):
 def excel_filtrado(contenido, filtros):
     datos = leer_excel(contenido)
     filtrado = datos.loc[mascara_filtros_exportacion(valores_filtros_exportacion(datos), filtros)]
-    grupos = {etiqueta: grupo for origen, etiqueta, grupo in COLUMNAS_VISIBLES
-              if origen != "__FORECAST__"}
-    grupos.update({columna: "FORECAST" for columna in filtrado if columna.startswith("forecast_")})
+    grupos = grupos_columnas_compras(filtrado.columns)
     with TemporaryDirectory() as directorio:
         ruta = Path(directorio) / "reporte_compras_filtrado.xlsx"
         exportar_excel_compras(filtrado, grupos, ruta)
@@ -1231,6 +1285,7 @@ def main():
             "Mayor a 36 meses": "#FF8C42",
             "Infinito": "#A12825",
             "Infinito nuevo": "#2563EB",
+            SIN_STOCK_FISICO: "#94A3B8",
             "Sin clasificar": "#B6B6B6",
         }
         alcance_articulo = datos[ALCANCE].astype("string").str.strip().fillna("Sin clasificar")

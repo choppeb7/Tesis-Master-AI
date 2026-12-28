@@ -3,6 +3,8 @@ import pandas as pd
 import numpy as np
 
 
+SIN_STOCK_FISICO = "Sin stock físico"
+
 COLUMNAS_NUMERICAS_INVENTARIO = [
     "stock_en_mano",
     "stock_comprometido",
@@ -129,7 +131,7 @@ def calcular_alcance_inventario(
     usar_stock_disponible_proyectado=False
 ):
     """
-    Calcula el alcance de inventario únicamente para artículos con stock.
+    Calcula el alcance de inventario y conserva los artículos sin stock físico.
 
     Lógica:
 
@@ -151,6 +153,8 @@ def calcular_alcance_inventario(
 
         Si la última compra no fue reciente o no hay fecha:
             clasificación = Infinito
+
+    3. Si el stock físico es cero, clasifica como Sin stock físico y deja el alcance vacío.
     """
 
     df = df.copy()
@@ -204,10 +208,11 @@ def calcular_alcance_inventario(
     )
 
     # ============================================================
-    # 3. Filtrar únicamente artículos con stock físico
+    # 3. Conservar los artículos con stock físico no negativo
     # ============================================================
 
-    df = df[df["stock_en_mano"] > 0].copy()
+    df = df.loc[df["stock_en_mano"].ge(0)].copy()
+    tiene_stock = df["stock_en_mano"].gt(0)
 
     # ============================================================
     # 4. Definir stock base para cálculo de alcance
@@ -243,21 +248,20 @@ def calcular_alcance_inventario(
     # ============================================================
 
     df["alcance_inventario_24m"] = np.nan
-    df["clasificacion_base_alcance_inventario_24m"] = ""
-    df["clasificacion_alcance_inventario_24m"] = ""
+    df["clasificacion_base_alcance_inventario_24m"] = np.where(tiene_stock, "", SIN_STOCK_FISICO)
+    df["clasificacion_alcance_inventario_24m"] = df["clasificacion_base_alcance_inventario_24m"]
 
     # ============================================================
     # 7. Máscaras principales
     # ============================================================
 
     mask_con_venta = (
-        (df["total_unidades_vendidas_24m"] > 0)
+        tiene_stock
+        & (df["total_unidades_vendidas_24m"] > 0)
         & (df["venta_promedio_mensual_24m"] > 0)
     )
 
-    mask_sin_venta = (
-        df["total_unidades_vendidas_24m"] <= 0
-    )
+    mask_sin_venta = tiene_stock & df["total_unidades_vendidas_24m"].le(0)
 
     mask_compra_reciente = (
         df["ultima_fecha_compra"].notna()

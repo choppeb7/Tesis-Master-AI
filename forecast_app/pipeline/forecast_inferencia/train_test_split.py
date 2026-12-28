@@ -1,6 +1,7 @@
 import pandas as pd
 
 from pipeline.forecast_inferencia.forecast_config import MESES_EVALUACION as me
+from pipeline.forecast_eda.ventas_forecast import dividir_periodos_forecast
 
 # ============================================================
 # Separar train/test temporal desde df_inferencia
@@ -48,16 +49,9 @@ def separar_train_test_df_inferencia(
         .tolist()
     )
 
-    if meses_evaluacion <= 0:
-        raise ValueError("meses_evaluacion debe ser mayor que cero.")
-
-    if meses_evaluacion >= len(fechas_disponibles):
-        raise ValueError(
-            "meses_evaluacion no puede ser mayor o igual al total de meses disponibles."
-        )
-
-    fechas_test = fechas_disponibles[-meses_evaluacion:]
-    fechas_train_disponibles = fechas_disponibles[:-meses_evaluacion]
+    fechas_train_disponibles, fechas_test = dividir_periodos_forecast(
+        fechas_disponibles, meses_evaluacion
+    )
 
     if meses_entrenamiento is not None:
         fechas_train = fechas_train_disponibles[-meses_entrenamiento:]

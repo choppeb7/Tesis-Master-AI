@@ -5,6 +5,7 @@ import pandas as pd
 from datetime import timedelta
 
 
+MESES_HISTORICO_COMPRAS = 36
 
 @dataclass
 class DateConfig:
@@ -13,6 +14,7 @@ class DateConfig:
 
     fecha_inicio_visual: date
     fecha_inicio_visual_sql: str
+    fecha_inicio_ventas_compras: date
 
     fecha_inicio_historico: date
     fecha_inicio_historico_sql: str
@@ -26,7 +28,7 @@ class DateConfig:
 
 def construir_configuracion_fechas(
     fecha_fin=None,
-    fecha_inicio_visual="2024-01-01",
+    fecha_inicio_visual=None,
     meses_historico=24
 ):
     """
@@ -39,6 +41,7 @@ def construir_configuracion_fechas(
     fecha_inicio_visual:
         Fecha desde la cual se generan las columnas mensuales visibles,
         por ejemplo venta_enero_2024, venta_febrero_2024, etc.
+        Si es None, toma los últimos 36 meses calendario incluyendo el mes en curso.
 
     meses_historico:
         Cantidad de meses hacia atrás desde fecha_fin para calcular métricas
@@ -51,7 +54,12 @@ def construir_configuracion_fechas(
     elif isinstance(fecha_fin, str):
         fecha_fin = pd.to_datetime(fecha_fin).date()
 
-    if isinstance(fecha_inicio_visual, str):
+    fecha_inicio_ventas_compras = fecha_fin.replace(day=1) - relativedelta(
+        months=MESES_HISTORICO_COMPRAS - 1
+    )
+    if fecha_inicio_visual is None:
+        fecha_inicio_visual = fecha_inicio_ventas_compras
+    elif isinstance(fecha_inicio_visual, str):
         fecha_inicio_visual = pd.to_datetime(fecha_inicio_visual).date()
 
     fecha_inicio_historico = fecha_fin - relativedelta(
@@ -77,6 +85,7 @@ def construir_configuracion_fechas(
 
         fecha_inicio_visual=fecha_inicio_visual,
         fecha_inicio_visual_sql=fecha_inicio_visual.strftime("%Y-%m-%d"),
+        fecha_inicio_ventas_compras=fecha_inicio_ventas_compras,
 
         fecha_inicio_historico=fecha_inicio_historico,
         fecha_inicio_historico_sql=fecha_inicio_historico.strftime("%Y-%m-%d"),

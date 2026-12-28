@@ -33,9 +33,7 @@ def main():
 
     df_final = ejecutar_preparacion_datos(
         fecha_fin=None,
-        fecha_inicio_visual="2024-01-01",
         meses_historico=24,
-        bodegas_consideradas=["11", "14"],
         listas_precio=[11, 12, 13, 14],
         incluir_solo_stock_positivo=True,
         factor_seguridad_meses=0.5,

@@ -12,7 +12,10 @@ from pathlib import Path
 import re
 import numpy as np
 import pandas as pd
+from ..data_preparation.inventory_rules import SIN_STOCK_FISICO
 from ..data_preparation.manufacturer_params import COLUMNA_COBERTURA, mascara_meses_cobertura
+from ..forecast_eda.eda_matrix_preparation import extraer_fecha_desde_columna_venta
+from ..forecast_eda.ventas_forecast import COLUMNA_DIFERENCIA_NOTA, ETIQUETA_DIFERENCIA_NOTA
 
 from datetime import datetime, date
 from openpyxl import Workbook
@@ -29,6 +32,7 @@ from openpyxl import load_workbook
 #    (columna_origen, encabezado_excel, grupo_visual)
 #    - El orden de esta lista ES el orden del Excel.
 #    - Si eliminas una línea, esa columna NO se exporta.
+#    - "__VENTAS__" inserta los meses y totales de P02.
 #    - "__FORECAST__" inserta automáticamente los meses P05.
 # ============================================================
 
@@ -48,8 +52,7 @@ COLUMNAS_VISIBLES = [
     ("proveedor_predeterminado", "Proveedor predeterminado", "IDENTIFICACIÓN"),
     ("ultima_fecha_compra", "Ultima fecha de compra", "COMPRAS"),
     ("ultimo_precio_compra", "Ultimo precio compra", "COMPRAS"),
-    ("venta_diciembre_2023", "Dic_2023", "VENTAS"),
-    ("venta_total_2023", "Total_2023", "VENTAS"),
+    ("__VENTAS__", "", "VENTAS"),
 ]
 
 MESES = [
@@ -59,13 +62,9 @@ MESES = [
     ("octubre", "Oct"), ("noviembre", "Nov"), ("diciembre", "Dic"),
 ]
 
-# Ventas 2024, 2025, 2026: cada mes seguido del total anual.
-for anio in (2024, 2025, 2026):
-    COLUMNAS_VISIBLES.extend(
-        (f"venta_{mes}_{anio}", f"{abreviatura}_{anio}", "VENTAS")
-        for mes, abreviatura in MESES
-    )
-    COLUMNAS_VISIBLES.append((f"venta_total_{anio}", f"Total_{anio}", "VENTAS"))
+PATRON_MES_VENTA = re.compile(r"(?:Ene|Feb|Mar|Abr|May|Jun|Jul|Ago|Sep|Oct|Nov|Dic)_\d{4}")
+PATRON_TOTAL_ANUAL = re.compile(r"Total_\d{4}")
+PATRON_MES_FORECAST = re.compile(r"forecast_\d{4}_\d{2}")
 
 COLUMNAS_VISIBLES.extend([
     ("total_general", "Total_General", "VENTAS"),
@@ -87,6 +86,7 @@ COLUMNAS_VISIBLES.extend([
     ("tipo_abastecimiento", "perfil de demanda", "CLASIFICACIÓN"),
     ("segmento_forecast", "metodología de reabastecimiento", "CLASIFICACIÓN"),
     ("aplica_forecast_automatico", "aplica_forecast_automatico", "CLASIFICACIÓN"),
+    (COLUMNA_DIFERENCIA_NOTA, ETIQUETA_DIFERENCIA_NOTA, "CLASIFICACIÓN"),
     (COLUMNA_COBERTURA, COLUMNA_COBERTURA, "FORECAST"),
     ("__FORECAST__", "", "FORECAST"),
     ("demanda_proyectada", "demanda_proyectada", "FORECAST"),
@@ -98,9 +98,9 @@ COLUMNAS_VISIBLES.extend([
 
 # Campos que pueden faltar, incluidos los metadatos OITM en extracciones anteriores.
 CAMPOS_OPCIONALES = {
+    COLUMNA_DIFERENCIA_NOTA,
     "numero_catalogo_fabricante", "descripcion_idioma_extranjero", "costo_promedio_articulo",
-    "proveedor_predeterminado", "venta_diciembre_2023",
-    "venta_total_2023", "total_general",
+    "proveedor_predeterminado", "total_general",
 }
 
 # ============================================================
@@ -169,6 +169,7 @@ ANCHOS_PX = {
     "tipo_abastecimiento": 132,
     "segmento_forecast": 120,
     "aplica_forecast_automatico": 112,
+    ETIQUETA_DIFERENCIA_NOTA: 112,
     "aplica_forecast_revision_manual": 122,
     "segmento_cluster": 125,
     "familia": 110,
@@ -197,11 +198,11 @@ def ancho_columna_px(nombre):
     """Devuelve el ancho de Excel según el tipo de columna."""
     if nombre in ANCHOS_PX:
         return ANCHOS_PX[nombre]
-    if re.fullmatch(r"(?:Ene|Feb|Mar|Abr|May|Jun|Jul|Ago|Sep|Oct|Nov|Dic)_\d{4}", nombre):
+    if PATRON_MES_VENTA.fullmatch(nombre):
         return ANCHO_MESES_PX
-    if re.fullmatch(r"Total_\d{4}", nombre):
+    if PATRON_TOTAL_ANUAL.fullmatch(nombre):
         return ANCHO_TOTALES_PX
-    if re.fullmatch(r"forecast_\d{4}_\d{2}", nombre):
+    if PATRON_MES_FORECAST.fullmatch(nombre):
         return ANCHO_FORECAST_MESES_PX
     return ANCHO_PREDETERMINADO_PX
 
@@ -213,6 +214,40 @@ def _es_si(columna):
     )
 
 
+def columnas_ventas_compras(columnas):
+    """Ordena las ventas mensuales y el total de cada año disponible en P02."""
+    ventas_por_anio = {}
+    totales_por_anio = {}
+    for columna in columnas:
+        if re.fullmatch(r"venta_total_\d{4}", columna):
+            totales_por_anio[int(columna[-4:])] = columna
+            continue
+        fecha = extraer_fecha_desde_columna_venta(columna)
+        if fecha is not None:
+            ventas_por_anio.setdefault(fecha.year, []).append((fecha.month, columna))
+
+    ventas = []
+    for anio in sorted(ventas_por_anio.keys() | totales_por_anio.keys()):
+        ventas.extend(
+            (columna, f"{MESES[mes - 1][1]}_{anio}", "VENTAS")
+            for mes, columna in sorted(ventas_por_anio.get(anio, ()))
+        )
+        if anio in totales_por_anio:
+            ventas.append((totales_por_anio[anio], f"Total_{anio}", "VENTAS"))
+    return ventas
+
+
+def grupos_columnas_compras(encabezados):
+    """Recupera los grupos del Excel publicado para una descarga filtrada."""
+    grupos = {etiqueta: grupo for _, etiqueta, grupo in COLUMNAS_VISIBLES if etiqueta}
+    for nombre in encabezados:
+        if PATRON_MES_VENTA.fullmatch(nombre) or PATRON_TOTAL_ANUAL.fullmatch(nombre):
+            grupos[nombre] = "VENTAS"
+        elif PATRON_MES_FORECAST.fullmatch(nombre):
+            grupos[nombre] = "FORECAST"
+    return grupos
+
+
 def consolidar_datos_compras(df_segmentado, resultados_05):
     """INPUT: P02 + resultados P05. OUTPUT: df_compras y mapa colores/grupos."""
     # 2. Preparar fuente completa P02 y predicciones P05.
@@ -220,10 +255,12 @@ def consolidar_datos_compras(df_segmentado, resultados_05):
     forecast = resultados_05["df_resultado_final"].copy()
     clave = "codigo_articulo"
     meses_forecast = sorted(
-        c for c in forecast.columns if re.fullmatch(r"forecast_\d{4}_\d{2}", c)
+        c for c in forecast.columns if PATRON_MES_FORECAST.fullmatch(c)
     )
     columnas_05 = ["segmento_cluster", "familia", "best_model",
                    "demanda_proyectada", "compra_sugerida"]
+    if COLUMNA_DIFERENCIA_NOTA in forecast:
+        columnas_05.append(COLUMNA_DIFERENCIA_NOTA)
 
     for nombre, df in (("Pipeline 02", base), ("Pipeline 05", forecast)):
         if clave not in df:
@@ -247,6 +284,8 @@ def consolidar_datos_compras(df_segmentado, resultados_05):
         columns={"compra_sugerida": "pedido_p05", COLUMNA_COBERTURA: "cobertura_p05"}
     )
     tabla = base.merge(datos_05, on=clave, how="left", validate="one_to_one", indicator=True)
+    if COLUMNA_DIFERENCIA_NOTA in datos_05:
+        tabla[COLUMNA_DIFERENCIA_NOTA] = _es_si(tabla[COLUMNA_DIFERENCIA_NOTA])
 
     elegible = _es_si(tabla["aplica_forecast_automatico"])
     recibido = tabla["_merge"].eq("both")
@@ -284,6 +323,8 @@ def consolidar_datos_compras(df_segmentado, resultados_05):
     tabla["stock_maximo"] = objetivo_historico.where(~elegible, tabla["demanda_proyectada"])
 
     alcance = tabla["clasificacion_alcance_inventario_24m"]
+    venta_mensual = tabla["venta_promedio_mensual_24m"]
+    sin_venta = venta_mensual.eq(0) | (alcance.eq(SIN_STOCK_FISICO) & venta_mensual.lt(0))
     tipo = tabla["tipo_abastecimiento"]
     disponible = tabla["stock_disponible_proyectado"]
     punto_reorden = tabla["punto_stock_reorden"]
@@ -295,7 +336,7 @@ def consolidar_datos_compras(df_segmentado, resultados_05):
         [
             alcance.eq("Infinito nuevo"),#1
             alcance.eq("Infinito"),#2
-            tabla["venta_promedio_mensual_24m"].eq(0),#3
+            sin_venta,#3
             stock_regular & disponible.le(0),#4
             stock_regular & disponible.le(punto_reorden),#5
             stock_regular & disponible.gt(punto_reorden) & disponible.lt(tabla["stock_maximo"])
@@ -321,24 +362,14 @@ def consolidar_datos_compras(df_segmentado, resultados_05):
     
     #5. CALCULAR TOTAL GENERAL DE VENTAS HISTÓRICAS
    
+    columnas_ventas = columnas_ventas_compras(tabla.columns)
     columnas_totales = [
-        "venta_total_2023",
-        "venta_total_2024",
-        "venta_total_2025",
-        "venta_total_2026",
-        "venta_total_2027",
-        "venta_total_2028",
-        "venta_total_2029"
-    ]
-    # Considerar únicamente los años disponibles.
-    columnas_disponibles = [
-        columna for columna in columnas_totales
-        if columna in tabla.columns
+        origen for origen, etiqueta, _ in columnas_ventas if PATRON_TOTAL_ANUAL.fullmatch(etiqueta)
     ]
 
     # Calcular la suma de ventas de todos los años.
     tabla["total_general"] = (
-        tabla[columnas_disponibles]
+        tabla[columnas_totales]
         .apply(pd.to_numeric, errors="coerce")
         .fillna(0)
         .sum(axis=1)
@@ -349,9 +380,9 @@ def consolidar_datos_compras(df_segmentado, resultados_05):
 
     for origen, etiqueta, grupo in COLUMNAS_VISIBLES:
 
-        # Si encontramos el marcador de forecast,
-        # agregamos todos los meses pronosticados.
-        if origen == "__FORECAST__":
+        if origen == "__VENTAS__":
+            config.extend(columnas_ventas)
+        elif origen == "__FORECAST__":
 
             for mes in meses_forecast:
                 config.append((mes, mes, grupo))
@@ -479,7 +510,7 @@ def exportar_excel_compras(df_compras, grupos, ruta_salida):
     # 3. Aplicar formato numérico y colores base a las celdas.
     # ------------------------------------------------------------
     for j, nombre in enumerate(nombres, start=1):
-        es_total = bool(re.fullmatch(r"Total_\d{4}", nombre)) or nombre == "Total_General"
+        es_total = bool(PATRON_TOTAL_ANUAL.fullmatch(nombre)) or nombre == "Total_General"
         es_pedido = nombre == "compra_sugerida"
 
 
@@ -514,7 +545,7 @@ def exportar_excel_compras(df_compras, grupos, ruta_salida):
             es_numero = isinstance(valor, (int, float)) and not isinstance(valor, bool)
             if es_numero and valor > 0:
                 if (es_total or
-                    re.fullmatch(r"(?:Ene|Feb|Mar|Abr|May|Jun|Jul|Ago|Sep|Oct|Nov|Dic)_\d{4}", nombre)):
+                    PATRON_MES_VENTA.fullmatch(nombre)):
                     celda.fill = PatternFill("solid", fgColor=COLOR_VENTA_POSITIVA.lstrip("#"))
                 elif nombre == "Stock":
                     celda.fill = PatternFill("solid", fgColor=COLOR_STOCK_POSITIVO.lstrip("#"))
@@ -559,7 +590,7 @@ def exportar_excel_compras(df_compras, grupos, ruta_salida):
                 )
 
             # Totales: celeste por defecto; rojo cuando existe una venta positiva.
-            if re.fullmatch(r"Total_\d{4}", nombre) or nombre == "Total_General":
+            if PATRON_TOTAL_ANUAL.fullmatch(nombre) or nombre == "Total_General":
                 agregar_regla(f"AND(ISNUMBER({letra}2),{letra}2>0)", COLOR_VENTA_POSITIVA)
                 agregar_regla(f"OR({letra}2=0,{letra}2=\"\")", COLOR_TOTAL_ANUAL)
 

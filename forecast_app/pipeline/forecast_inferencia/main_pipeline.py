@@ -13,6 +13,13 @@ if str(FORECAST_APP_DIR) not in sys.path:
 
 from pipeline.forecast_inferencia import forecast_config as cfg
 from pipeline.data_preparation.manufacturer_params import COLUMNA_COBERTURA, mascara_meses_cobertura
+from pipeline.forecast_eda.ventas_forecast import (
+    COLUMNA_DIFERENCIA_NOTA,
+    COLUMNA_MESES_DIFERENCIA_NOTA,
+    COLUMNA_MESES_TEST,
+    PREFIJO_REENTRENAMIENTO,
+    validar_corte_ventas_forecast,
+)
 from pipeline.forecast_inferencia.data_loader import cargar_matriz_ventas
 from pipeline.forecast_inferencia.preprocessing import preparar_formato_forecast_y_metadata
 from pipeline.forecast_inferencia.train_test_split import separar_train_test_df_inferencia
@@ -200,6 +207,18 @@ def ejecutar_pipeline_forecast(
         # =================================================
         ##ruta_excel_matriz = "./Datos/df_matriz_ventas_articulos_forecast.xlsx"
         df = cargar_matriz_ventas(ruta_excel)
+        columnas_reentrenamiento = [
+            columna for columna in df if str(columna).startswith(PREFIJO_REENTRENAMIENTO)
+        ]
+        df_reentrenamiento = None
+        if COLUMNA_MESES_TEST in df or columnas_reentrenamiento:
+            validar_corte_ventas_forecast(df, meses_evaluacion)
+            df_reentrenamiento = df[["codigo_articulo", *columnas_reentrenamiento]].rename(
+                columns=lambda c: c.removeprefix(PREFIJO_REENTRENAMIENTO)
+            )
+            df = df.drop(columns=[COLUMNA_MESES_TEST, *columnas_reentrenamiento])
+        elif Path(ruta_excel).resolve() == Path(cfg.INPUT_ARCHIVO_EXCEL).resolve():
+            raise ValueError("Falta la serie de forecast con corte temporal en P04. Regenera los pipelines 01 a 04.")
         if df_coberturas is not None:
             clave = "codigo_articulo"
             coberturas = df_coberturas[[clave, COLUMNA_COBERTURA]].copy()
@@ -226,7 +245,22 @@ def ejecutar_pipeline_forecast(
         # columnas_venta
         # ------------------------------------------------------------
 
-        (df_historico, df_metadata_articulos, metadata_por_articulo, mapa_fechas, columnas_venta) = preparar_formato_forecast_y_metadata(df_ventas=df, columna_codigo="codigo_articulo")
+        meses_diferencia_notas = None
+        if COLUMNA_MESES_DIFERENCIA_NOTA in df:
+            meses_diferencia_notas = df.set_index("codigo_articulo")[COLUMNA_MESES_DIFERENCIA_NOTA]
+            df = df.drop(columns=COLUMNA_MESES_DIFERENCIA_NOTA)
+        (df_historico, df_metadata_articulos, metadata_por_articulo, mapa_fechas, columnas_venta) = preparar_formato_forecast_y_metadata(
+            df_ventas=df.drop(columns=COLUMNA_DIFERENCIA_NOTA, errors="ignore"),
+            columna_codigo="codigo_articulo",
+        )
+
+        df_historico_futuro = df_historico
+        if df_reentrenamiento is not None:
+            if set(df_reentrenamiento.columns) != {"codigo_articulo", *columnas_venta}:
+                raise ValueError("El calendario de reentrenamiento difiere del calendario de evaluación.")
+            df_historico_futuro, *_ = preparar_formato_forecast_y_metadata(
+                df_ventas=df_reentrenamiento, columna_codigo="codigo_articulo"
+            )
 
         # =================================================
         # 3. SEPARAR TRAIN / TEST
@@ -287,7 +321,7 @@ def ejecutar_pipeline_forecast(
                 df_segmentos_lightgbm = df_metadata_articulos[["unique_id", segmento]]
 
             df_historico_cluster = adjuntar_segmentos(
-                df_historico, df_segmentos_lightgbm, segmento
+                df_historico_futuro, df_segmentos_lightgbm, segmento
             )
             df_train_cluster = adjuntar_segmentos(df_train, df_segmentos_lightgbm, segmento)
             
@@ -362,6 +396,7 @@ def ejecutar_pipeline_forecast(
         #         modelos_lightgbm_futuro/resumen_lightgbm_futuro -> objetos o None.
         df_forecast_visual, info_visual = construir_df_forecast_visualizacion(
             df_inferencia=df_historico,
+            df_historico_futuro=df_historico_futuro,
             df_best_model=df_best_stats[["unique_id", "best_model"]],
             meses_evaluacion=meses_evaluacion,
             meses_forecast_futuro=meses_forecast_futuro,
@@ -407,6 +442,7 @@ def ejecutar_pipeline_forecast(
             df_serie_mensual_ganador = construir_serie_mensual_ganador(
                 df_train, df_test, pd.concat(predicciones_candidatas, ignore_index=True),
                 df_best_model, df_forecast_wide, columnas_forecast,
+                meses_diferencia_notas=meses_diferencia_notas,
             )
 
         # =================================================

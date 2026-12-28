@@ -55,6 +55,15 @@ from pipeline.forecast_eda.eda_correlation import (
 from pipeline.forecast_eda.eda_tables import (
     exportar_dataset_cluster_ready
 )
+from pipeline.forecast_eda.ventas_forecast import (
+    ARCHIVO_VENTAS_FORECAST,
+    COLUMNA_DIFERENCIA_NOTA,
+    COLUMNA_MESES_DIFERENCIA_NOTA,
+    COLUMNA_MESES_TEST,
+    PREFIJO_REENTRENAMIENTO,
+    dividir_periodos_forecast,
+    validar_corte_ventas_forecast,
+)
 # ============================================================
 # VALIDACIÓN DE MATRIZ POR CÓDIGO DE ARTÍCULO
 # ============================================================
@@ -190,6 +199,30 @@ def ejecutar_eda(
         ignorar_columnas_faltantes=True
     )
 
+    ruta_ventas_forecast = ruta_input.with_name(ARCHIVO_VENTAS_FORECAST)
+    if not ruta_ventas_forecast.is_file():
+        raise FileNotFoundError(f"Falta {ruta_ventas_forecast}. Ejecuta primero los pipelines 01 y 02.")
+    ventas_forecast = pd.read_csv(
+        ruta_ventas_forecast,
+        dtype={"codigo_articulo": "string", COLUMNA_MESES_DIFERENCIA_NOTA: "string"},
+    ).set_index("codigo_articulo", verify_integrity=True)
+    validar_corte_ventas_forecast(ventas_forecast, meses_evaluacion)
+    columnas_reentrenamiento = [PREFIJO_REENTRENAMIENTO + c for c in columnas_venta_24m]
+    columnas_serie = columnas_venta_24m + columnas_reentrenamiento
+    columnas_notas = [
+        c for c in (COLUMNA_DIFERENCIA_NOTA, COLUMNA_MESES_DIFERENCIA_NOTA) if c in ventas_forecast
+    ]
+    if set(ventas_forecast.columns) - set(columnas_notas) != set(columnas_serie + [COLUMNA_MESES_TEST]):
+        raise ValueError("El calendario de ventas de P01 difiere de P02. Regenera ambos archivos.")
+    if COLUMNA_MESES_DIFERENCIA_NOTA in columnas_notas:
+        ventas_forecast[COLUMNA_MESES_DIFERENCIA_NOTA] = ventas_forecast[COLUMNA_MESES_DIFERENCIA_NOTA].fillna("")
+    codigos_eda = df_eda_base[columna_id].astype("string").str.strip()
+    ventas_alineadas = ventas_forecast.reindex(codigos_eda)
+    if ventas_alineadas.isna().any().any():
+        raise ValueError("La serie de forecast de P01 está incompleta para los artículos de P02.")
+    df_eda_base[columnas_venta_24m] = ventas_alineadas[columnas_venta_24m].to_numpy()
+    ventas_24m = df_eda_base.set_index(columna_id)[columnas_venta_24m]
+
     print("Preparación ejecutada correctamente ✅")
 
     # ============================================================
@@ -265,12 +298,7 @@ def ejecutar_eda(
 
     print("\n[2/2] Calculando variables matemáticas EDA...")
 
-    if not 0 < meses_evaluacion < len(columnas_venta_24m):
-        raise ValueError(
-            f"meses_evaluacion debe estar entre 1 y {len(columnas_venta_24m)-1}."
-        )
-    
-    columnas_venta_train = columnas_venta_24m[:-meses_evaluacion]
+    columnas_venta_train, _ = dividir_periodos_forecast(columnas_venta_24m, meses_evaluacion)
     ventas_train = ventas_24m.loc[:, columnas_venta_train]
 
     meses_con_venta = ventas_train.gt(0).sum(axis=1)
@@ -367,18 +395,20 @@ def ejecutar_eda(
     # ============================================================
 
     if exportar_excel:
+        ruta_cluster_ready = ruta_output.with_name("df_OITM_Ventas_cluster_ready.xlsx")
 
-        ruta_cluster_ready = (
-        ruta_output.parent
-        / "df_OITM_Ventas_cluster_ready.xlsx"
-        )
-
+        df_eda_export = df_eda_final.copy()
+        columnas_extra = columnas_reentrenamiento + [COLUMNA_MESES_TEST]
+        codigos_export = df_eda_export[columna_id].astype("string").str.strip()
+        df_eda_export[columnas_extra] = ventas_forecast.loc[codigos_export, columnas_extra].to_numpy()
+        for columna in columnas_notas:
+            df_eda_export[columna] = ventas_forecast.loc[codigos_export, columna].to_numpy()
         df_cluster_input = exportar_dataset_cluster_ready(
-        df_ventas=ventas_24m,
-        df_eda_final=df_eda_final,
-        resultados_correlacion=resultados_correlacion,
-        ruta_salida=ruta_cluster_ready,
-        columna_id=columna_id
+            df_ventas=ventas_24m,
+            df_eda_final=df_eda_export,
+            resultados_correlacion=resultados_correlacion,
+            ruta_salida=ruta_cluster_ready,
+            columna_id=columna_id,
         )
     # ========================================================
     # 6. EXPORTACIÓN OFICIAL

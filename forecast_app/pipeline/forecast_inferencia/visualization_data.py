@@ -4,18 +4,21 @@
 # ============================================================
 import pandas as pd
 import numpy as np
+from pipeline.forecast_eda.ventas_forecast import COLUMNA_DIFERENCIA_NOTA
 from pipeline.forecast_inferencia.forecast import predecir_best_model_por_articulo
 from .evaluation_dataset import validar_cobertura_evaluacion
-from .forecast_config import VENTANA_DUMMY
+from .forecast_config import MESES_EVALUACION, VENTANA_DUMMY
+from .train_test_split import separar_train_test_df_inferencia
 
 def construir_df_forecast_visualizacion(
     df_inferencia,
     df_best_model,
-    meses_evaluacion=6,
+    meses_evaluacion=MESES_EVALUACION,
     meses_forecast_futuro=6,
     freq="ME",
     redondeo=None,
     ventana_dummy=VENTANA_DUMMY,
+    df_historico_futuro=None,
 ):
     """
     Construye un dataframe final para graficar la serie real,
@@ -57,29 +60,13 @@ def construir_df_forecast_visualizacion(
     # Definir fechas de train y validación
     # ------------------------------------------------------------
 
-    fechas_disponibles = (
-        df_temp["ds"]
-        .drop_duplicates()
-        .sort_values()
-        .tolist()
+    df_train, df_validacion_real, info_split = separar_train_test_df_inferencia(
+        df_temp, meses_evaluacion=meses_evaluacion
     )
-
-    if meses_evaluacion >= len(fechas_disponibles):
-        raise ValueError(
-            "meses_evaluacion no puede ser mayor o igual al total de meses disponibles."
-        )
-
-    fechas_validacion = fechas_disponibles[-meses_evaluacion:]
-    fechas_train = fechas_disponibles[:-meses_evaluacion]
-
-    fecha_inicio_train = min(fechas_train)
-    fecha_fin_train = max(fechas_train)
-
-    fecha_inicio_validacion = min(fechas_validacion)
-    fecha_fin_validacion = max(fechas_validacion)
-
-    df_train = df_temp[df_temp["ds"].isin(fechas_train)].copy()
-    df_validacion_real = df_temp[df_temp["ds"].isin(fechas_validacion)].copy()
+    fecha_inicio_train = info_split["fecha_inicio_train"]
+    fecha_fin_train = info_split["fecha_fin_train"]
+    fecha_inicio_validacion = info_split["fecha_inicio_test"]
+    fecha_fin_validacion = info_split["fecha_fin_test"]
 
     # ------------------------------------------------------------
     # Predicción sobre validación
@@ -117,8 +104,9 @@ def construir_df_forecast_visualizacion(
     # los próximos meses futuros.
     # ------------------------------------------------------------
 
+    historico_futuro = df_temp if df_historico_futuro is None else df_historico_futuro
     df_pred_futuro = predecir_best_model_por_articulo(
-        df_train=df_temp[["unique_id", "ds", "y"]],
+        df_train=historico_futuro[["unique_id", "ds", "y"]],
         df_best_model=df_best_model,
         h=meses_forecast_futuro,
         freq=freq,
@@ -192,8 +180,8 @@ def construir_df_forecast_visualizacion(
         "fecha_fin_validacion": fecha_fin_validacion,
         "fecha_inicio_forecast": df_pred_futuro["ds"].min(),
         "fecha_fin_forecast": df_pred_futuro["ds"].max(),
-        "meses_train": len(fechas_train),
-        "meses_validacion": len(fechas_validacion),
+        "meses_train": info_split["meses_train"],
+        "meses_validacion": info_split["meses_test"],
         "meses_forecast_futuro": meses_forecast_futuro,
         "cantidad_articulos": df_temp["unique_id"].nunique()
     }
@@ -202,7 +190,8 @@ def construir_df_forecast_visualizacion(
 
 
 def construir_serie_mensual_ganador(
-    df_train, df_test, predicciones_test, df_best_model, df_forecast_wide, columnas_forecast
+    df_train, df_test, predicciones_test, df_best_model, df_forecast_wide, columnas_forecast,
+    meses_diferencia_notas=None,
 ):
     """Consolida los reales y los pronósticos del modelo seleccionado por artículo."""
     ganadores = df_best_model[["unique_id", "best_model", "familia"]]
@@ -233,4 +222,12 @@ def construir_serie_mensual_ganador(
         raise ValueError("La serie mensual tiene claves artículo y mes duplicadas.")
     serie = serie.merge(ganadores, on="unique_id", how="left", validate="many_to_one")
     columnas = ["unique_id", "ds", "periodo", "y_real", "y_pred", "best_model", "familia"]
+    if meses_diferencia_notas is not None:
+        meses = meses_diferencia_notas.astype("string").dropna().str.split("|", regex=False).explode()
+        detalle = meses[meses.ne("")].rename_axis("unique_id").reset_index(name="ds")
+        detalle["ds"] = pd.to_datetime(detalle["ds"], format="%Y-%m") + pd.offsets.MonthEnd()
+        detalle[COLUMNA_DIFERENCIA_NOTA] = True
+        serie = serie.merge(detalle, on=["unique_id", "ds"], how="left", validate="one_to_one")
+        serie[COLUMNA_DIFERENCIA_NOTA] = serie[COLUMNA_DIFERENCIA_NOTA].eq(True)
+        columnas.append(COLUMNA_DIFERENCIA_NOTA)
     return serie[columnas].sort_values(["unique_id", "ds"]).reset_index(drop=True)

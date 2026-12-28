@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+from ..data_preparation.inventory_rules import SIN_STOCK_FISICO
 
 
 def clasificar_segmento_forecast(
@@ -44,6 +45,10 @@ def clasificar_segmento_forecast(
         .astype(str)
         .str.strip()
     )
+    df.loc[
+        df["clasificacion_alcance_inventario_24m"].eq(SIN_STOCK_FISICO),
+        "alcance_inventario_24m",
+    ] = np.nan
 
     df["tipo_abastecimiento"] = (
         df["tipo_abastecimiento"]
