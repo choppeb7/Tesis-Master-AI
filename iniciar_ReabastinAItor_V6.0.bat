@@ -6,11 +6,16 @@ set "PYTHONUTF8=1"
 set "MPLBACKEND=Agg"
 set "APP=streamlit_app\reabastecimiento.py"
 set "PYTHON_CEROSA=.venv-cerosa\Scripts\python.exe"
-set "MARCA_ENV=.venv-cerosa\.dependencias-v1"
+set "REQUISITOS=streamlit_app\requirements.txt"
+set "REQUISITOS_INSTALADOS=.venv-cerosa\.requirements-instalados.txt"
 set "REPORTE=forecast_app\data\output\06_dashboard_compras\reporte_compras_final.xlsx"
 
 if not exist "%APP%" (
     echo Coloca este archivo junto a la carpeta streamlit_app, en la raiz de cerosa/compras.
+    goto error
+)
+if not exist "%REQUISITOS%" (
+    echo Falta %REQUISITOS%.
     goto error
 )
 if not exist ".env" (
@@ -31,19 +36,14 @@ if not exist "%PYTHON_CEROSA%" (
     py -3.11 -m venv .venv-cerosa
     if errorlevel 1 goto error
 )
-if not exist "%MARCA_ENV%" (
+fc /b "%REQUISITOS%" "%REQUISITOS_INSTALADOS%" >nul 2>&1
+if errorlevel 1 (
     echo Instalando dependencias de CEROSA...
-    "%PYTHON_CEROSA%" -m pip install ^
-        streamlit==1.58.0 pandas==2.3.3 numpy==2.4.4 openpyxl==3.1.5 ^
-        matplotlib==3.10.9 seaborn==0.13.2 plotly==7.0.0 ^
-        scikit-learn==1.9.0 joblib==1.5.3 ^
-        statsforecast==2.1.1 lightgbm==4.7.0 mlforecast==1.1.0 ^
-        python-dateutil==2.9.0.post0 python-dotenv==1.2.2 ^
-        pyodbc==5.3.0 SQLAlchemy==2.0.49 requests==2.34.2 psycopg[binary]==3.3.10
+    "%PYTHON_CEROSA%" -m pip install -r "%REQUISITOS%"
     if errorlevel 1 goto error
     "%PYTHON_CEROSA%" -m pip check
     if errorlevel 1 goto error
-    echo OK>"%MARCA_ENV%"
+    copy /y "%REQUISITOS%" "%REQUISITOS_INSTALADOS%" >nul
     if errorlevel 1 goto error
 )
 
