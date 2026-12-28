@@ -28,8 +28,10 @@ def analizar_correlaciones_eda(
 ):
 
     if ruta_salida is None:
-        ruta_salida_imagenes = reports_figures_dir 
-        ruta_salida_tablas = reports_tables_dir 
+        ruta_salida_imagenes = reports_figures_dir
+        ruta_salida_tablas = reports_tables_dir
+        ruta_salida_imagenes.mkdir(parents=True, exist_ok=True)
+        ruta_salida_tablas.mkdir(parents=True, exist_ok=True)
 
     # 1. Validar variables disponibles
     columnas = [c for c in dict.fromkeys(variables) if c in df.columns]
